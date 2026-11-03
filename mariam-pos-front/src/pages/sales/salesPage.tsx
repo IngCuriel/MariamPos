@@ -22,6 +22,7 @@ import { getActiveShift } from "../../api/cashRegister";
 import type { CashRegisterShift } from "../../types";
 import Footer from "./Footer";
 import { useOnlineStoreConfig } from "../../hooks/useOnlineStoreConfig";
+import { useCartListScroll } from "../../hooks/useCartListScroll";
 
 import Swal from "sweetalert2";
 import { ProductComunModal } from "./ProductComunModal";
@@ -114,6 +115,16 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
     const savedCart = localStorage.getItem("cart");
     return savedCart ? JSON.parse(savedCart) : [];
   });
+  // Lista del carrito: desplaza hasta el producto recién agregado (o al que se
+  // le sumó cantidad), lo resalta e indica cuántos quedan ocultos arriba/abajo.
+  const {
+    containerRef: cartScrollRef,
+    highlightIndex: cartHighlightIndex,
+    hiddenAbove: cartHiddenAbove,
+    hiddenBelow: cartHiddenBelow,
+    scrollToTop: scrollCartToTop,
+    scrollToBottom: scrollCartToBottom,
+  } = useCartListScroll(cart);
   // Folio/pedido actualmente cargado en el carrito como bloque inmutable.
   // null cuando no hay ninguno cargado.
   // - source "PENDING_SALE": folio de caja (PendingSale local) → marca PAID al cobrar.
@@ -2154,7 +2165,21 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                 </button>
               </div>
             )}
-            <div className="table-scroll">
+            <div
+              className={`cart-scroll-wrap${cartHiddenAbove > 0 ? " has-hidden-above" : ""}${cartHiddenBelow > 0 ? " has-hidden-below" : ""}`}
+            >
+            {cartHiddenAbove > 0 && (
+              <button
+                type="button"
+                className="cart-scroll-pill cart-scroll-pill--top"
+                onClick={scrollCartToTop}
+                aria-label={`Hay ${cartHiddenAbove} ${cartHiddenAbove === 1 ? "producto" : "productos"} más arriba. Ir al inicio de la lista`}
+              >
+                <span aria-hidden>↑</span>
+                {cartHiddenAbove} {cartHiddenAbove === 1 ? "producto" : "productos"} más arriba
+              </button>
+            )}
+            <div className="table-scroll" ref={cartScrollRef}>
               <table className="venta-table">
                 <thead>
                   <tr>
@@ -2227,7 +2252,12 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                       return (
                         <tr
                           key={`${item.id}-${item.selectedPresentation?.id || 'default'}-${index}`}
-                          className={isFolioLine ? "folio-line" : undefined}
+                          data-cart-row={index}
+                          className={
+                            [isFolioLine ? "folio-line" : "", cartHighlightIndex === index ? "cart-row-added" : ""]
+                              .filter(Boolean)
+                              .join(" ") || undefined
+                          }
                         >
                           <td>
                             <h4>
@@ -2326,6 +2356,18 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                   )}
                 </tbody>
               </table>
+            </div>
+            {cartHiddenBelow > 0 && (
+              <button
+                type="button"
+                className="cart-scroll-pill cart-scroll-pill--bottom"
+                onClick={scrollCartToBottom}
+                aria-label="Ir al último producto agregado"
+              >
+                <span aria-hidden>↓</span>
+                Ver último
+              </button>
+            )}
             </div>
             {/**End scroll */}
           </div>
