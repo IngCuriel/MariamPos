@@ -2,6 +2,7 @@
 // API_Config_Tienda: configuración de tienda online por sucursal.
 import prisma from "../utils/prisma.js";
 import { encrypt, decrypt } from "../services/cryptoService.js";
+import { triggerSalesSyncNow } from "../sync/syncService.mjs";
 
 // Campos no sensibles que SÍ se devuelven al frontend (Req 3.1).
 // La contraseña NUNCA se incluye: se expone solo su presencia vía hasPassword.
@@ -13,6 +14,7 @@ export const PUBLIC_FIELDS = [
   "username",
   "productsEndpoint",
   "salesEndpoint",
+  "syncSales",
   "createdAt",
   "updatedAt",
 ];
@@ -90,6 +92,7 @@ export async function upsertOnlineStoreConfig(req, res) {
     password,
     productsEndpoint,
     salesEndpoint,
+    syncSales,
   } = req.body ?? {};
 
   if (!branch) {
@@ -106,6 +109,19 @@ export async function upsertOnlineStoreConfig(req, res) {
     salesEndpoint,
   };
 
+  // Sincronización de ventas (envía TODAS las pendientes). Si no se envía, no cambia.
+  if (typeof syncSales === "boolean") {
+    data.syncSales = syncSales;
+  }
+
+  // Estado efectivo previo (tienda habilitada Y sincronización de ventas activa),
+  // para detectar cuándo la sincronización EMPIEZA a correr con este guardado.
+  const previous = await prisma.onlineStoreConfig.findUnique({
+    where: { branch },
+    select: { enabled: true, syncSales: true },
+  });
+  const wasSyncingSales = Boolean(previous?.enabled && previous?.syncSales);
+
   // Password write-only: cifrar si viene no vacía (Req 4.3); si no viene,
   // data.password queda undefined y Prisma NO modifica la columna en update,
   // conservando la Password_Cifrada previa (Req 4.4).
@@ -118,6 +134,13 @@ export async function upsertOnlineStoreConfig(req, res) {
     update: data, // Req 4.2
     create: { branch, ...data }, // Req 4.1 (enabled -> default false por el esquema, Req 1.3)
   });
+
+  // La sincronización acaba de quedar activa (por activar el interruptor o por
+  // habilitar la tienda): empezar a subir las pendientes ya, en segundo plano
+  // (no retrasa la respuesta ni la hace fallar).
+  if (!wasSyncingSales && record.enabled && record.syncSales) {
+    triggerSalesSyncNow();
+  }
 
   // Nunca la contraseña en claro (Req 2.5).
   return res.json({ exists: true, ...toPublicConfig(record) });

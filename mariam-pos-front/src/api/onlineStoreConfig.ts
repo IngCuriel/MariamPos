@@ -22,6 +22,8 @@ export interface OnlineStoreConfig {
    * it or render it outside a `type="password"` input.
    */
   password: string | null;
+  /** Automatic, recurring sync of ALL pending sales to the online store API. */
+  syncSales: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -42,6 +44,8 @@ export interface OnlineStoreConfigPayload {
   password?: string;
   productsEndpoint?: string | null;
   salesEndpoint?: string | null;
+  /** When sync becomes active, the backend starts uploading pending sales right away. */
+  syncSales?: boolean;
 }
 
 /**
@@ -63,6 +67,7 @@ const toOnlineStoreConfig = (
   salesEndpoint: data.salesEndpoint ?? null,
   hasPassword: Boolean(data.hasPassword),
   password: data.password ?? null,
+  syncSales: Boolean(data.syncSales),
   createdAt: data.createdAt,
   updatedAt: data.updatedAt,
 });

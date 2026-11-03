@@ -3,18 +3,16 @@ import axios from 'axios'
 import dotenv from 'dotenv'
 
 dotenv.config()
-// URL base por defecto (fallback) desde el entorno.
-const FALLBACK_REMOTE_API_URL = process.env.REMOTE_API_URL
 
 /**
  * Resuelve la URL base del servidor remoto para la sincronización.
  *
- * Prioridad:
- *   1. La `apiUrl` de la configuración de tienda online HABILITADA
- *      (OnlineStoreConfig con enabled=true). Se asume "esta instalación =
- *      una sucursal": se toma el primer registro habilitado con apiUrl.
- *   2. Si no hay config habilitada con apiUrl, se usa REMOTE_API_URL del .env
- *      (fallback, para no romper la sincronización existente).
+ * La ÚNICA fuente es la `apiUrl` de la configuración de tienda online HABILITADA
+ * (OnlineStoreConfig con enabled=true). Se asume "esta instalación = una
+ * sucursal": se toma el registro habilitado con apiUrl más reciente. Sin config
+ * habilitada devuelve null y el sync se omite.
+ *
+ * REMOTE_API_URL del .env es legacy y ya NO se usa como destino.
  *
  * Nota: las RUTAS siguen siendo fijas (/api/products/bulk, etc.); esta función
  * solo resuelve la BASE. La config se consulta en cada ejecución del sync, de
@@ -33,9 +31,9 @@ async function resolveRemoteApiUrl() {
       return fromConfig.replace(/\/$/, '').replace(/\/api$/, '')
     }
   } catch (error) {
-    console.warn('⚠️ No se pudo leer OnlineStoreConfig para el sync; se usa REMOTE_API_URL.', error?.message)
+    console.warn('⚠️ No se pudo leer OnlineStoreConfig para el sync de productos.', error?.message)
   }
-  return FALLBACK_REMOTE_API_URL
+  return null
 }
 // Intervalo de sincronización: 10 minutos (600000 ms)
 const SYNC_INTERVAL = (process.env.SYNC_INTERVAL_MINUTES || 10) * 60 * 1000
@@ -62,6 +60,8 @@ let consecutiveFailures = 0
  */
 async function hasInternetConnection(baseUrl) {
   const base = baseUrl || (await resolveRemoteApiUrl())
+  // Sin config de tienda online habilitada no hay destino: no se hace la petición.
+  if (!base) return false
   try {
     await axios.get(`${base}/health`, {
       timeout: CONNECTION_TIMEOUT,
@@ -165,12 +165,11 @@ async function syncPendingProducts(limit = BATCH_SIZE) {
   const startTime = Date.now()
 
   try {
-    // Resuelve la URL base para esta corrida: config de tienda online habilitada
-    // o, en su defecto, REMOTE_API_URL (fallback).
+    // Resuelve la URL base para esta corrida: solo la config de tienda online habilitada.
     const baseUrl = await resolveRemoteApiUrl()
     if (!baseUrl) {
-      console.log('⚠️ Sin URL remota configurada (ni config de tienda online ni REMOTE_API_URL). Se omite el sync.')
-      return { success: false, message: 'Sin URL remota configurada' }
+      console.log('⏸️ Sync de productos omitido: tienda online no habilitada o sin URL del API.')
+      return { success: false, message: 'Tienda online no habilitada o sin URL del API' }
     }
 
     const online = await hasInternetConnection(baseUrl)
@@ -436,7 +435,7 @@ export async function startProductSyncLoop() {
 
   console.log('🔁 Servicio de sincronización de productos iniciado...')
   console.log(`   Intervalo: ${SYNC_INTERVAL / 1000 / 60} minutos`)
-  console.log(`   API remota: config de tienda online (enabled) o REMOTE_API_URL (${FALLBACK_REMOTE_API_URL || 'No configurada'})`)
+  console.log('   API remota: configuración de tienda online (habilitada)')
   console.log(`   Modo: Offline-first (funciona sin internet)`)
   
   // Sincronizar inmediatamente al iniciar (si hay conexión)

@@ -140,6 +140,22 @@
   color: #94a3b8;
 }
 
+/* ===== Switch "Sincronizar ventas automáticamente" (depends on the store) ===== */
+.osc-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.osc-sync .osc-hint {
+  padding: 0 4px;
+}
+
+.osc-sync--disabled .osc-switch-row {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 /* ===== Switch "Tienda online habilitada" ===== */
 .osc-switch-row {
   display: flex;

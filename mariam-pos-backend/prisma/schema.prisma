@@ -1133,6 +1133,11 @@ model OnlineStoreConfig {
   productsEndpoint String?
   salesEndpoint    String?
 
+  // Sincronización automática y recurrente de ventas hacia la API de la tienda
+  // (misma API: apiUrl). Solo corre si la tienda está habilitada y esto es true.
+  // Envía TODAS las ventas pendientes (syncStatus = 'pendiente').
+  syncSales Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

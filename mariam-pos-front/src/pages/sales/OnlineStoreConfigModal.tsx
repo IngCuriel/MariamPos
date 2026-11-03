@@ -25,6 +25,8 @@ interface FormState {
   apiUrl: string;
   username: string;
   password: string;
+  /** Automatic, recurring sales sync (only runs while the store is enabled). */
+  syncSales: boolean;
 }
 
 const EMPTY_FORM: FormState = {
@@ -32,6 +34,7 @@ const EMPTY_FORM: FormState = {
   apiUrl: "",
   username: "",
   password: "",
+  syncSales: false,
 };
 
 /** Maps a loaded config into the non-sensitive form fields (password stays empty). */
@@ -40,7 +43,10 @@ const toForm = (config: OnlineStoreConfig | null): FormState => ({
   apiUrl: config?.apiUrl ?? "",
   username: config?.username ?? "",
   password: "", // write-only: never prefilled
+  syncSales: config?.syncSales ?? false,
 });
+
+
 
 const OnlineStoreConfigModal: React.FC<OnlineStoreConfigModalProps> = ({
   isOpen,
@@ -110,6 +116,8 @@ const OnlineStoreConfigModal: React.FC<OnlineStoreConfigModalProps> = ({
       username: form.username.trim() || null,
       productsEndpoint: null,
       salesEndpoint: null,
+      // Sales sync uses the same API (apiUrl) and sends ALL pending sales.
+      syncSales: form.syncSales,
     };
 
     // Attach the password only when the admin typed one; leaving it empty keeps
@@ -195,11 +203,46 @@ const OnlineStoreConfigModal: React.FC<OnlineStoreConfigModalProps> = ({
                     id="osc-enabled"
                     type="checkbox"
                     checked={form.enabled}
-                    onChange={(e) => setField("enabled", e.target.checked)}
+                    onChange={(e) => {
+                      const enabled = e.target.checked;
+                      // Enabling the store turns sales sync on by default
+                      // (it can be turned off below).
+                      setForm((prev) => ({
+                        ...prev,
+                        enabled,
+                        syncSales: enabled ? true : prev.syncSales,
+                      }));
+                    }}
                   />
                   <span className="osc-slider" aria-hidden="true" />
                 </span>
               </label>
+
+              <div className={`osc-sync${form.enabled ? "" : " osc-sync--disabled"}`}>
+                <label className="osc-switch-row" htmlFor="osc-sync-sales">
+                  <span className="osc-switch-label">
+                    Sincronizar ventas automáticamente
+                  </span>
+                  <span className="osc-switch">
+                    <input
+                      id="osc-sync-sales"
+                      type="checkbox"
+                      checked={form.enabled && form.syncSales}
+                      onChange={(e) => setField("syncSales", e.target.checked)}
+                      disabled={!form.enabled}
+                      aria-describedby="osc-sync-sales-hint"
+                    />
+                    <span className="osc-slider" aria-hidden="true" />
+                  </span>
+                </label>
+                <span id="osc-sync-sales-hint" className="osc-hint">
+                  {!form.enabled
+                    ? "Habilita la tienda online para sincronizar ventas."
+                    : form.syncSales
+                      ? "Se envían todas las ventas pendientes al mismo API de la tienda, de forma recurrente. Al guardar, empieza de inmediato."
+                      : "Las ventas no se envían a la tienda online."}
+                </span>
+              </div>
 
               <div className="osc-field">
                 <label htmlFor="osc-apiUrl">Dominio del API</label>

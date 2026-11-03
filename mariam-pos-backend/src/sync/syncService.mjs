@@ -3,13 +3,63 @@ import axios from 'axios'
 import dotenv from 'dotenv'
 
 dotenv.config()
-const REMOTE_API_URL = process.env.REMOTE_API_URL
+
+/**
+ * Resuelve en CADA corrida a dónde y qué ventas sincronizar ("esta instalación =
+ * una sucursal"). La ÚNICA fuente es la configuración de tienda online:
+ *
+ *   - Config HABILITADA con apiUrl y syncSales = true -> base = apiUrl (sin "/api"
+ *     final; las rutas ya lo agregan). Se envían TODAS las ventas pendientes.
+ *   - Cualquier otro caso -> no se sincroniza (skip).
+ *
+ * REMOTE_API_URL del .env es legacy y ya NO se usa como destino.
+ * Un cambio en el modal "Configuración de Tienda Online" aplica sin reiniciar.
+ */
+async function resolveSalesSyncTarget() {
+  try {
+    const config = await prisma.onlineStoreConfig.findFirst({
+      where: { enabled: true, apiUrl: { not: null } },
+      orderBy: { updatedAt: 'desc' },
+    })
+    const fromConfig = config?.apiUrl?.trim()
+    if (fromConfig) {
+      if (!config.syncSales) {
+        return { skip: true, reason: 'Sincronización de ventas desactivada en la configuración de tienda online' }
+      }
+      return {
+        baseUrl: fromConfig.replace(/\/$/, '').replace(/\/api$/, ''),
+        source: 'config',
+      }
+    }
+  } catch (error) {
+    console.warn('⚠️ No se pudo leer OnlineStoreConfig para el sync de ventas.', error?.message)
+    return { skip: true, reason: 'No se pudo leer la configuración de tienda online' }
+  }
+  return { skip: true, reason: 'Tienda online no habilitada o sin URL del API' }
+}
+
+/**
+ * Estados que significan "ya está en la tienda online": esas ventas se omiten.
+ * Hoy el código solo escribe 'enviado'; 'sincronizado' se incluye por si hay
+ * registros de versiones anteriores con ese valor.
+ */
+const SYNCED_SALE_STATUSES = ['enviado', 'sincronizado']
+
+/**
+ * Ventas que faltan por sincronizar: TODAS las que no estén enviadas/sincronizadas
+ * (no solo 'pendiente'), para no dejar atrás registros con otros valores.
+ */
+const PENDING_SALES_WHERE = { syncStatus: { notIn: SYNCED_SALE_STATUSES } }
 // Intervalo de sincronización: 10 minutos (600000 ms)
 const SYNC_INTERVAL = (process.env.SYNC_INTERVAL_MINUTES || 10) * 60 * 1000
 // Tiempo de espera para verificar conexión (más corto para no bloquear)
 const CONNECTION_TIMEOUT = 2000
 // Número máximo de ventas por batch
 const BATCH_SIZE = 3
+// Lotes por corrida: se siguen enviando lotes hasta vaciar la cola o llegar a
+// este tope (60 ventas por corrida), para que el atraso acumulado se ponga al
+// día rápido sin payloads grandes. El resto sigue en la próxima corrida.
+const MAX_BATCHES_PER_RUN = 20
 // Reintentos con backoff exponencial
 const MAX_RETRIES = 3
 const INITIAL_RETRY_DELAY = 1000 // 1 segundo
@@ -24,10 +74,11 @@ let consecutiveFailures = 0
  * Verifica si hay conexión a internet de manera eficiente
  * Usa un endpoint ligero para no consumir muchos recursos
  */
-async function hasInternetConnection() {
+async function hasInternetConnection(baseUrl) {
+  if (!baseUrl) return false
   try {
     // Usar un endpoint simple o un ping a un servicio confiable
-    const response = await axios.get(`${REMOTE_API_URL}/health`, { 
+    await axios.get(`${baseUrl}/health`, { 
       timeout: CONNECTION_TIMEOUT,
       validateStatus: (status) => status < 500 // Acepta 200-499 como conexión válida
     })
@@ -35,7 +86,7 @@ async function hasInternetConnection() {
   } catch (error) {
     // Si el endpoint /health no existe, intentar con el endpoint de ventas
     try {
-      await axios.head(`${REMOTE_API_URL}/api/sales`, { 
+      await axios.head(`${baseUrl}/api/sales`, { 
         timeout: CONNECTION_TIMEOUT 
       })
       return true
@@ -48,9 +99,9 @@ async function hasInternetConnection() {
 /**
  * Envía un batch de ventas con reintentos y manejo de errores
  */
-async function sendSalesBatch(sales, retryCount = 0) {
+async function sendSalesBatch(sales, baseUrl, retryCount = 0) {
   try {
-    const res = await axios.post(`${REMOTE_API_URL}/api/sales/bulk`, sales, {
+    const res = await axios.post(`${baseUrl}/api/sales/bulk`, sales, {
       timeout: 30000, // 30 segundos timeout para la petición
       headers: {
         'Content-Type': 'application/json'
@@ -74,7 +125,7 @@ async function sendSalesBatch(sales, retryCount = 0) {
       const delay = INITIAL_RETRY_DELAY * Math.pow(2, retryCount)
       console.log(`⚠️ Error al enviar batch, reintentando en ${delay}ms... (intento ${retryCount + 1}/${MAX_RETRIES})`)
       await new Promise(resolve => setTimeout(resolve, delay))
-      return sendSalesBatch(sales, retryCount + 1)
+      return sendSalesBatch(sales, baseUrl, retryCount + 1)
     }
     
     // Si se agotaron los reintentos, lanzar el error
@@ -97,8 +148,16 @@ async function syncPendingSales() {
   const startTime = Date.now()
 
   try {
+    // Destino de esta corrida (solo la config de tienda online).
+    const target = await resolveSalesSyncTarget()
+    if (target.skip) {
+      console.log(`⏸️ Sync de ventas omitido: ${target.reason}.`)
+      return
+    }
+    const { baseUrl } = target
+
     // Verificar conexión de manera rápida
-    const online = await hasInternetConnection()
+    const online = await hasInternetConnection(baseUrl)
     
     if (!online) {
       console.log('🌐 Sin conexión a internet. El sistema funciona en modo offline.')
@@ -111,47 +170,46 @@ async function syncPendingSales() {
       return
     }
 
-    // Obtener ventas pendientes con límite para no sobrecargar
-    const pendingSales = await prisma.sale.findMany({
-      where: { syncStatus: 'pendiente' },
-      include: { 
-        details: {
-          include: {
-            product: {
-              select: {
-                id: true,
-                name: true,
-                code: true
+    // Enviar lotes (más antiguas primero) hasta vaciar la cola o llegar al tope
+    // de la corrida. Cada lote exitoso se marca 'enviado', así la siguiente
+    // consulta trae las siguientes. Si un lote falla, se corta la corrida (el
+    // catch) y se reintenta en la próxima, igual que antes.
+    let sentThisRun = 0
+    for (let batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+      const pendingSales = await prisma.sale.findMany({
+        where: PENDING_SALES_WHERE,
+        include: {
+          details: {
+            include: {
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true
+                }
               }
             }
           }
-        }
-      },
-      take: BATCH_SIZE,
-      orderBy: { createdAt: 'asc' }, // Enviar las más antiguas primero
-    })
+        },
+        take: BATCH_SIZE,
+        orderBy: { createdAt: 'asc' }, // Enviar las más antiguas primero
+      })
 
-    if (pendingSales.length === 0) {
-      const elapsed = Date.now() - startTime
-      console.log(`✅ No hay ventas pendientes. (${elapsed}ms)`)
-      lastSyncTime = new Date()
-      return
+      if (pendingSales.length === 0) break
+
+      const result = await sendSalesBatch(pendingSales, baseUrl)
+      if (!result.success) break
+      sentThisRun += result.count
+      consecutiveFailures = 0
     }
 
-    console.log(`📤 Sincronizando ${pendingSales.length} venta(s) pendiente(s)...`)
-
-    // Enviar el batch
-    const result = await sendSalesBatch(pendingSales)
-    
-    if (result.success) {
-      const elapsed = Date.now() - startTime
-      const pendingCount = await prisma.sale.count({
-        where: { syncStatus: 'pendiente' }
-      })
-      
-      console.log(`✅ ${result.count} venta(s) sincronizada(s) correctamente. ${pendingCount} pendiente(s) restante(s). (${elapsed}ms)`)
-      lastSyncTime = new Date()
-      consecutiveFailures = 0
+    const elapsed = Date.now() - startTime
+    lastSyncTime = new Date()
+    if (sentThisRun === 0) {
+      console.log(`✅ No hay ventas pendientes. (${elapsed}ms)`)
+    } else {
+      const pendingCount = await prisma.sale.count({ where: PENDING_SALES_WHERE })
+      console.log(`✅ ${sentThisRun} venta(s) sincronizada(s) correctamente. ${pendingCount} pendiente(s) restante(s). (${elapsed}ms)`)
     }
 
   } catch (error) {
@@ -176,17 +234,19 @@ async function syncPendingSales() {
  * Obtiene estadísticas de sincronización
  */
 export async function getSyncStats() {
-  const pendingCount = await prisma.sale.count({
-    where: { syncStatus: 'pendiente' }
-  })
+  const target = await resolveSalesSyncTarget()
+  const pendingCount = await prisma.sale.count({ where: PENDING_SALES_WHERE })
   
   const syncedCount = await prisma.sale.count({
-    where: { syncStatus: 'enviado' }
+    where: { syncStatus: { in: SYNCED_SALE_STATUSES } }
   })
 
-  const online = await hasInternetConnection()
+  const online = target.skip ? false : await hasInternetConnection(target.baseUrl)
 
   return {
+    enabled: !target.skip,
+    source: target.skip ? null : target.source,
+    reason: target.skip ? target.reason : null,
     pending: pendingCount,
     synced: syncedCount,
     online,
@@ -194,6 +254,18 @@ export async function getSyncStats() {
     isSyncing,
     consecutiveFailures
   }
+}
+
+/**
+ * Dispara una corrida inmediata en segundo plano (p. ej. al activar
+ * "Sincronizar ventas automáticamente"), sin esperar al siguiente intervalo.
+ * Nunca lanza: si ya hay una corrida en curso no hace nada.
+ */
+export function triggerSalesSyncNow() {
+  if (isSyncing) return
+  syncPendingSales().catch((error) => {
+    console.error('❌ Error en la sincronización inmediata de ventas:', error?.message)
+  })
 }
 
 /**
@@ -220,7 +292,7 @@ export async function startSyncLoop() {
 
   console.log('🔁 Servicio de sincronización híbrido iniciado...')
   console.log(`   Intervalo: ${SYNC_INTERVAL / 1000 / 60} minutos`)
-  console.log(`   API remota: ${REMOTE_API_URL || 'No configurada'}`)
+  console.log('   API remota: configuración de tienda online (habilitada + "Sincronizar ventas")')
   console.log(`   Modo: Offline-first (funciona sin internet)`)
   
   // Sincronizar inmediatamente al iniciar (si hay conexión)
