@@ -29,6 +29,8 @@ export interface OnlineStoreRuntime {
   /** True iff a config exists for the current branch and `enabled === true`. */
   isOnlineStoreVisible: boolean;
   username: string | null;
+  /** Stored (decrypted) password, used only to prefill the login form. */
+  password: string | null;
   apiUrl: string | null;
   productsEndpoint: string | null;
   salesEndpoint: string | null;
@@ -93,6 +95,7 @@ export function useOnlineStoreConfig(): OnlineStoreRuntime {
     config,
     isOnlineStoreVisible: computeOnlineStoreVisible(config),
     username: config?.username ?? null,
+    password: config?.password ?? null,
     apiUrl: config?.apiUrl ?? null,
     productsEndpoint: config?.productsEndpoint ?? null,
     salesEndpoint: config?.salesEndpoint ?? null,

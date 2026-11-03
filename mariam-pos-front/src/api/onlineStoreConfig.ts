@@ -3,8 +3,8 @@ import { getAxiosClient } from "./axiosClient";
 /**
  * Public online store configuration for a branch, as returned by the backend.
  *
- * The password is never exposed in clear text: the API only reports whether a
- * credential is stored via `hasPassword`.
+ * `hasPassword` reports whether a credential is stored, and `password` carries
+ * the decrypted value so the POS can prefill the online store login.
  */
 export interface OnlineStoreConfig {
   branch: string;
@@ -14,8 +14,14 @@ export interface OnlineStoreConfig {
   username: string | null;
   productsEndpoint: string | null;
   salesEndpoint: string | null;
-  /** Indicates whether a stored credential exists (never the value itself). */
+  /** Indicates whether a stored credential exists. */
   hasPassword: boolean;
+  /**
+   * Decrypted stored password, used only to prefill the online store login.
+   * SECURITY: this is plain text exposed by the backend on purpose; never log
+   * it or render it outside a `type="password"` input.
+   */
+  password: string | null;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -56,6 +62,7 @@ const toOnlineStoreConfig = (
   productsEndpoint: data.productsEndpoint ?? null,
   salesEndpoint: data.salesEndpoint ?? null,
   hasPassword: Boolean(data.hasPassword),
+  password: data.password ?? null,
   createdAt: data.createdAt,
   updatedAt: data.updatedAt,
 });

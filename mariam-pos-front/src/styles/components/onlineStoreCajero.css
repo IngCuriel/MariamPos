@@ -3161,3 +3161,342 @@
 }
 
 
+
+/* =====================================================================
+   Order list (rows) — replaces the old order cards.
+   One row per order with aligned columns:
+   Folio · Cliente · Entrega · Productos · Total · Acción
+   ===================================================================== */
+
+.cajero-order-list {
+  --tone: #2563eb;
+  --tone-soft: #eff6ff;
+  margin: 0;
+}
+
+.cajero-order-list--preparation {
+  --tone: #d97706;
+  --tone-soft: #fffbeb;
+}
+
+.cajero-order-list--delivery {
+  --tone: #059669;
+  --tone-soft: #ecfdf5;
+}
+
+/* Section head: title + count + one-line hint */
+.cajero-order-list-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 12px;
+}
+
+.cajero-order-list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.cajero-order-list-count {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--tone-soft);
+  color: var(--tone);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.cajero-order-list-desc {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+/* Table container */
+.cajero-order-table {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.cajero-order-items-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cajero-order-items-list > li + li {
+  border-top: 1px solid #f1f5f9;
+}
+
+/* Shared column layout for header and rows */
+.cajero-order-row {
+  display: grid;
+  grid-template-columns:
+    120px
+    minmax(200px, 2fr)
+    minmax(170px, 1.3fr)
+    110px
+    130px
+    120px;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 0 20px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+
+/* Lists without the "Entrega" column (e.g. new orders). */
+.cajero-order-list--no-delivery .cajero-order-row {
+  grid-template-columns:
+    120px
+    minmax(220px, 3fr)
+    110px
+    130px
+    120px;
+}
+
+.cajero-order-row--header {
+  min-height: 40px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+/* Clickable order row */
+button.cajero-order-row {
+  position: relative;
+  min-height: 68px;
+  border: none;
+  background: #ffffff;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+/* Status accent on the left edge */
+button.cajero-order-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--tone);
+  opacity: 0.85;
+}
+
+button.cajero-order-row:hover {
+  background: #f8fafc;
+}
+
+button.cajero-order-row:focus-visible {
+  outline: 2px solid var(--tone);
+  outline-offset: -2px;
+}
+
+button.cajero-order-row:active {
+  background: #f1f5f9;
+}
+
+/* Cells */
+.cajero-order-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 0;
+}
+
+.cajero-order-cell--num {
+  text-align: right;
+  align-items: flex-end;
+}
+
+.cajero-order-row--header .cajero-order-cell--num {
+  display: block;
+}
+
+.cajero-order-folio {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.cajero-order-time {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.cajero-order-client {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #1e293b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cajero-order-client-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.cajero-order-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.cajero-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cajero-order-items {
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.cajero-order-total {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.cajero-order-cell--action {
+  align-items: flex-end;
+}
+
+.cajero-order-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--tone-soft);
+  color: var(--tone);
+  font-size: 0.875rem;
+  font-weight: 700;
+  transition: background 0.12s, color 0.12s;
+}
+
+.cajero-order-action > span {
+  font-size: 1.125rem;
+  line-height: 1;
+}
+
+button.cajero-order-row:hover .cajero-order-action {
+  background: var(--tone);
+  color: #ffffff;
+}
+
+/* ---------- Responsive ---------- */
+
+/* Medium screens: drop the "Productos" column (count moves under the total). */
+@media (max-width: 1100px) {
+  .cajero-order-row {
+    grid-template-columns:
+      100px
+      minmax(160px, 2fr)
+      minmax(150px, 1.2fr)
+      120px
+      110px;
+  }
+
+  .cajero-order-list--no-delivery .cajero-order-row {
+    grid-template-columns:
+      100px
+      minmax(180px, 3fr)
+      120px
+      110px;
+  }
+
+  /* Hide by class (not position) so it works with or without "Entrega". */
+  .cajero-order-col-items {
+    display: none;
+  }
+}
+
+/* Small screens: stacked two-line row. */
+@media (max-width: 700px) {
+  .cajero-order-row--header {
+    display: none;
+  }
+
+  button.cajero-order-row,
+  .cajero-order-list--no-delivery button.cajero-order-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'folio total'
+      'client action'
+      'delivery action';
+    gap: 2px 12px;
+    padding: 10px 16px;
+  }
+
+  .cajero-order-cell {
+    padding: 2px 0;
+  }
+
+  .cajero-order-cell--folio {
+    grid-area: folio;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .cajero-order-cell--client {
+    grid-area: client;
+  }
+
+  .cajero-order-cell--delivery {
+    grid-area: delivery;
+  }
+
+  .cajero-order-total {
+    grid-area: total;
+  }
+
+  .cajero-order-cell--action {
+    grid-area: action;
+    justify-content: center;
+  }
+}

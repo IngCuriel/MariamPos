@@ -85,6 +85,24 @@ export interface StoreOrderItem {
   confirmedQuantity?: number | null;
   presentationName?: string | null;
   presentationQuantity?: number | null;
+  /** Online store product ids suggested as alternatives (unavailable items only). */
+  suggestedProductIds?: number[];
+  /** Suggested alternatives resolved by the API (only products still on sale). */
+  suggestedProducts?: SuggestedProduct[];
+}
+
+/** Online store product offered to the customer as an alternative. */
+export interface SuggestedProduct {
+  id: number;
+  code?: string | null;
+  name: string;
+  price: number;
+  isPromo?: boolean;
+  promoPrice?: number | null;
+  promoEndsAt?: string | null;
+  unitAbbreviation?: string | null;
+  imageUrl?: string | null;
+  hasOptions?: boolean;
 }
 
 export interface StoreDeliveryType {
@@ -111,6 +129,8 @@ export interface StoreOrder {
   deliveryLatitude?: number | null;
   deliveryLongitude?: number | null;
   deliveryCost?: number | null;
+  /** "Sobre pedido": estimated date-time when the whole order will be available. */
+  estimatedAvailableAt?: string | null;
   items: StoreOrderItem[];
   branch?: { id: number; name: string } | null;
   user?: { id: number; name?: string; email?: string };
@@ -175,16 +195,88 @@ export interface ReviewAvailabilityItemPayload {
   itemId: number;
   isAvailable: boolean;
   confirmedQuantity: number;
+  /** Alternatives for an unavailable item (max 3). Omitted when there are none. */
+  suggestedProductIds?: number[];
+}
+
+/** Raw product shape returned by GET /products/all (only the fields used here). */
+interface OnlineCatalogProduct {
+  id: number;
+  code?: string | null;
+  name: string;
+  price: number;
+  isPromo?: boolean;
+  promoPrice?: number | null;
+  promoEndsAt?: string | null;
+  unitAbbreviation?: string | null;
+  icon?: string | null;
+  productAvailability?: string | null;
+  images?: Array<{ url: string }>;
+}
+
+/**
+ * Searches the ONLINE STORE catalog by name or code (for suggesting
+ * alternatives). Only products visible in the store and not "in_store_only".
+ */
+export async function searchOnlineStoreProducts(
+  search: string,
+  branchId?: number | null,
+  limit = 12,
+): Promise<SuggestedProduct[]> {
+  const term = search.trim();
+  if (!term) return [];
+  try {
+    const params: Record<string, string> = {
+      search: term,
+      searchByCode: 'true',
+      showInStoreOnly: 'true',
+      limit: String(limit),
+    };
+    if (branchId != null) params.branchId = String(branchId);
+    const { data } = await onlineStoreClient.get<{ products?: OnlineCatalogProduct[] } | OnlineCatalogProduct[]>(
+      '/products/all',
+      { params },
+    );
+    const list = Array.isArray(data) ? data : data?.products ?? [];
+    return list
+      .filter((p) => p.productAvailability !== 'in_store_only')
+      .map((p) => ({
+        id: p.id,
+        code: p.code ?? null,
+        name: p.name,
+        price: p.price,
+        isPromo: p.isPromo,
+        promoPrice: p.promoPrice,
+        promoEndsAt: p.promoEndsAt,
+        unitAbbreviation: p.unitAbbreviation ?? null,
+        imageUrl: p.images?.[0]?.url ?? p.icon ?? null,
+      }));
+  } catch (error: unknown) {
+    throw mapAxiosError(error, 'Error al buscar productos de la tienda');
+  }
+}
+
+export interface ReviewAvailabilityOptions {
+  /**
+   * "Sobre pedido": ISO date-time when the whole order is expected to be
+   * available. Omitted => same request body as before (no estimated date).
+   */
+  estimatedAvailableAt?: string | null;
 }
 
 export async function reviewOnlineStoreOrderAvailability(
   orderId: number,
   items: ReviewAvailabilityItemPayload[],
+  options: ReviewAvailabilityOptions = {},
 ): Promise<StoreOrder> {
   try {
+    const body: { items: ReviewAvailabilityItemPayload[]; estimatedAvailableAt?: string } = { items };
+    if (options.estimatedAvailableAt) {
+      body.estimatedAvailableAt = options.estimatedAvailableAt;
+    }
     const { data } = await onlineStoreClient.post<{ order: StoreOrder }>(
       `/orders/${orderId}/review-availability`,
-      { items },
+      body,
     );
     return data.order;
   } catch (error: unknown) {

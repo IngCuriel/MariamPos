@@ -1,72 +1,20 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import Card from './Card';
-import Button from './Button';
+import { IoClose, IoLogOutOutline, IoLockClosedOutline } from 'react-icons/io5';
 import {
   loginOnlineStore,
   removeOnlineStoreToken,
   getOnlineStoreUser,
-  getOnlineStoreToken,
   isOnlineStoreAuthenticated,
+  ONLINE_STORE_UNAUTHORIZED_EVENT,
 } from '../api/onlineStoreOrders';
-import { useCashier } from '../contexts/CashierContext';
 import { useOnlineStoreConfig } from '../hooks/useOnlineStoreConfig';
 import OnlineStoreCajeroPanel from './onlineStore/OnlineStoreCajeroPanel';
-import CashExpressCajeroPanel from './onlineStore/CashExpressCajeroPanel';
-import ServiciosRecargasAbonosPanel from './onlineStore/ServiciosRecargasAbonosPanel';
-import '../styles/components/onlineStoreModal.css';
+import '../styles/components/onlineStoreOrdersModal.css';
 
-/** Mismo tipo que escucha el módulo embebido en mariam-store-client (si aplica). */
-const MARIAM_STORE_AUTH_MESSAGE = 'MARIAM_STORE_AUTH';
 interface OnlineStoreModalProps {
   isOpen: boolean;
   onClose: () => void;
-}
-
-type AuthPanel = 'hub' | 'orders' | 'cash-express' | 'servicios-recargas';
-
-interface AppConfigJson {
-  cashExpressUrl?: string;
-  storeClientUrl?: string;
-  /** URL del módulo web (iframe). Si no se define, se puede derivar de storeClientUrl. */
-  recargasServiciosUrl?: string;
-}
-
-function resolveCashExpressUrl(config: AppConfigJson | null): string | null {
-  if (!config) return null;
-  const direct = config.cashExpressUrl?.trim();
-  if (direct) return direct;
-  const base = config.storeClientUrl?.trim();
-  if (base) {
-    return `${base.replace(/\/$/, '')}/cash-express`;
-  }
-  return null;
-}
-
-function resolveRecargasServiciosUrl(config: AppConfigJson | null): string | null {
-  if (!config) return null;
-  const direct = config.recargasServiciosUrl?.trim();
-  if (direct) return direct;
-  const base = config.storeClientUrl?.trim();
-  if (base) {
-    return `${base.replace(/\/$/, '')}/pos/cajero-recargas-servicios`;
-  }
-  return null;
-}
-
-function appendRecargasServiciosQueryParams(
-  baseUrl: string,
-  opts: { sucursal?: string | null; caja?: string | null; cajero?: string | null },
-): string {
-  try {
-    const u = new URL(baseUrl, globalThis.window?.location?.origin ?? 'http://localhost');
-    if (opts.sucursal?.trim()) u.searchParams.set('sucursal', opts.sucursal.trim());
-    if (opts.caja?.trim()) u.searchParams.set('caja', opts.caja.trim());
-    if (opts.cajero?.trim()) u.searchParams.set('cajero', opts.cajero.trim());
-    return u.toString();
-  } catch {
-    return baseUrl;
-  }
 }
 
 const OFFLINE_LOGIN_MESSAGE = 'Revisa tu conexión a Internet.';
@@ -83,123 +31,78 @@ function isNetworkLoginFailure(err: unknown): boolean {
   return false;
 }
 
-function getOnlineStoreHeaderTitle(panel: AuthPanel): string {
-  switch (panel) {
-    case 'hub':
-      return 'Tienda online';
-    case 'orders':
-      return 'Pedidos tienda online';
-    case 'cash-express':
-      return 'Cajero · Efectivo Express';
-    case 'servicios-recargas':
-      return 'Cobro de servicios y recargas';
-    default:
-      return 'Tienda online';
-  }
+/** Up to two initials for the user avatar (e.g. "Juan Pérez" -> "JP"). */
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  return parts
+    .slice(0, 2)
+    .map((p) => p.charAt(0).toUpperCase())
+    .join('');
 }
 
+/**
+ * Online store module: orders management only.
+ *
+ * Opens at 90% of the viewport (width and height). When there is no session it
+ * shows the login form prefilled with the branch online store credentials;
+ * once authenticated it goes straight to the orders panel.
+ *
+ * Note: the "Recargas y Pines" module of the main menu is a separate component
+ * (RechargesModal) and is not affected by this modal.
+ */
 const OnlineStoreModal: React.FC<OnlineStoreModalProps> = ({ isOpen, onClose }) => {
-  const { selectedCashier } = useCashier();
-  const { username: configUsername } = useOnlineStoreConfig();
-  const recargasIframeRef = useRef<HTMLIFrameElement>(null);
+  const { username: configUsername, password: configPassword } = useOnlineStoreConfig();
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [user, setUser] = useState<Record<string, unknown> | null>(null);
-  const [panel, setPanel] = useState<AuthPanel>('hub');
-  const [remoteConfig, setRemoteConfig] = useState<AppConfigJson | null>(null);
 
-  // Login email is prefilled from the online store config `username` (Req 6.2).
-  // The password is never prefilled: it is no longer hardcoded and the plain
-  // value is not returned by the GET; the cashier types it.
+  // Login email and password are prefilled from the online store config
+  // (`username` / `password`) so the cashier only has to press "Iniciar sesión".
+  // The password input stays type="password" (hidden).
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [browserOnline, setBrowserOnline] = useState(
     () => globalThis.navigator?.onLine ?? true,
   );
 
-  const cashExpressUrl = resolveCashExpressUrl(remoteConfig);
-  const recargasServiciosBaseUrl = resolveRecargasServiciosUrl(remoteConfig);
-  const recargasServiciosUrl = useMemo(() => {
-    if (!recargasServiciosBaseUrl) return null;
-    const sucursal = localStorage.getItem('sucursal');
-    const caja = localStorage.getItem('caja');
-    return appendRecargasServiciosQueryParams(recargasServiciosBaseUrl, {
-      sucursal,
-      caja,
-      cajero: selectedCashier?.name ?? undefined,
-    });
-  }, [recargasServiciosBaseUrl, selectedCashier]);
-
-  // Legacy: autentica el iframe de recargas/servicios dentro de "Tienda en Línea".
-  // Se conserva mientras la versión nueva (RechargesPage) convive con la legacy.
-  const _handleRecargasIframeLoad = useCallback(() => {
-    const token = getOnlineStoreToken();
-    const u = getOnlineStoreUser();
-    const win = recargasIframeRef.current?.contentWindow;
-    if (!win || !token || !recargasServiciosUrl) return;
-    let targetOrigin: string;
-    try {
-      targetOrigin = new URL(recargasServiciosUrl).origin;
-    } catch {
-      return;
-    }
-    win.postMessage({ type: MARIAM_STORE_AUTH_MESSAGE, token, user: u }, targetOrigin);
-  }, [recargasServiciosUrl]);
-  // Referencia intencional: el handler legacy se conserva pero aún no se monta el iframe.
-  void _handleRecargasIframeLoad;
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    let cancelled = false;
-    fetch('/config.json')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data && typeof data === 'object') {
-          setRemoteConfig(data as AppConfigJson);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRemoteConfig(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
-
+  // Sync the session state every time the modal opens.
   useEffect(() => {
     if (!isOpen) return;
     const authenticated = isOnlineStoreAuthenticated();
     setIsAuthenticated(authenticated);
-    if (authenticated) {
-      setUser(getOnlineStoreUser() as Record<string, unknown> | null);
-      setPanel('hub');
-    } else {
-      setUser(null);
-    }
+    setUser(authenticated ? (getOnlineStoreUser() as Record<string, unknown> | null) : null);
+    setBrowserOnline(globalThis.navigator?.onLine ?? true);
   }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) return;
-    // On close, clear the form. The email falls back to the config username
-    // (not a hardcoded default); the password always starts empty (Req 6.2).
+    // On close, reset the form back to the config credentials.
     setLoginEmail(configUsername ?? '');
-    setLoginPassword('');
+    setLoginPassword(configPassword ?? '');
     setEmailTouched(false);
+    setPasswordTouched(false);
     setLoginError(null);
     setLoginLoading(false);
-  }, [isOpen, configUsername]);
+  }, [isOpen, configUsername, configPassword]);
 
   // Prefill the login email with the config `username` once it resolves, unless
-  // the cashier already typed something in the field (Req 6.2).
+  // the cashier already typed something in the field.
   useEffect(() => {
     if (!emailTouched && configUsername) {
       setLoginEmail(configUsername);
     }
   }, [configUsername, emailTouched]);
+
+  // Same for the stored password, unless the cashier already edited it.
+  useEffect(() => {
+    if (!passwordTouched && configPassword) {
+      setLoginPassword(configPassword);
+    }
+  }, [configPassword, passwordTouched]);
 
   useEffect(() => {
     const syncOnline = () => {
@@ -213,11 +116,30 @@ const OnlineStoreModal: React.FC<OnlineStoreModalProps> = ({ isOpen, onClose }) 
     };
   }, []);
 
+  // Back to the login screen as soon as the API reports an expired token (401).
   useEffect(() => {
-    if (isOpen) {
-      setBrowserOnline(globalThis.navigator?.onLine ?? true);
-    }
-  }, [isOpen]);
+    const handleUnauthorized = () => {
+      setIsAuthenticated(false);
+      setUser(null);
+    };
+    globalThis.addEventListener?.(ONLINE_STORE_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => {
+      globalThis.removeEventListener?.(ONLINE_STORE_UNAUTHORIZED_EVENT, handleUnauthorized);
+    };
+  }, []);
+
+  // Close with Escape, but only when no order sub-modal (review / preparation /
+  // delivery / confirm dialogs) is open on top of this one.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const openModals = globalThis.document?.querySelectorAll('[aria-modal="true"]').length ?? 0;
+      if (openModals <= 1) onClose();
+    };
+    globalThis.addEventListener?.('keydown', onKeyDown);
+    return () => globalThis.removeEventListener?.('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,15 +151,14 @@ const OnlineStoreModal: React.FC<OnlineStoreModalProps> = ({ isOpen, onClose }) 
     }
 
     setLoginLoading(true);
-
     try {
       const response = await loginOnlineStore(loginEmail, loginPassword);
       setUser(response.user as Record<string, unknown>);
       setIsAuthenticated(true);
       setLoginEmail(configUsername ?? '');
-      setLoginPassword('');
+      setLoginPassword(configPassword ?? '');
       setEmailTouched(false);
-      setPanel('hub');
+      setPasswordTouched(false);
     } catch (err: unknown) {
       if (isNetworkLoginFailure(err)) {
         setLoginError(OFFLINE_LOGIN_MESSAGE);
@@ -255,226 +176,141 @@ const OnlineStoreModal: React.FC<OnlineStoreModalProps> = ({ isOpen, onClose }) 
     setIsAuthenticated(false);
     setUser(null);
     setLoginEmail(configUsername ?? '');
-    setLoginPassword('');
+    setLoginPassword(configPassword ?? '');
     setEmailTouched(false);
-    setPanel('hub');
+    setPasswordTouched(false);
   };
 
   if (!isOpen) return null;
 
-  const headerTitle = getOnlineStoreHeaderTitle(panel);
-  const headerIcon =
-    panel === 'cash-express' ? '💸' : panel === 'servicios-recargas' ? '📲' : '🛒';
-  const showBack = isAuthenticated && panel !== 'hub';
-  const userName = typeof user?.name === 'string' ? user.name : 'Usuario';
+  const userName = typeof user?.name === 'string' && user.name.trim() ? user.name : 'Usuario';
   const userEmail = typeof user?.email === 'string' ? user.email : '';
-  const loginSubmitLabel = loginLoading ? 'Iniciando sesión…' : 'Iniciar sesión';
 
-  const renderHubPanel = () => (
-    <div className="online-store-hub">
-      <div className="online-store-user-bar">
-        <div className="online-store-user-details">
-          <span className="online-store-user-icon" aria-hidden>
-            👤
-          </span>
-          <div>
-            <div className="online-store-user-name">{userName}</div>
-            {userEmail ? <div className="online-store-user-email">{userEmail}</div> : null}
-          </div>
+  const renderLogin = () => (
+    <div className="osm-login">
+      <div className="osm-login-card">
+        <div className="osm-login-icon" aria-hidden>
+          <IoLockClosedOutline />
         </div>
-        <Button
-          variant="secondary"
-          onClick={handleLogout}
-          className="online-store-logout-button online-store-logout-button--touch"
-        >
-          Cerrar sesión
-        </Button>
+        <h3 className="osm-login-title">Iniciar sesión</h3>
+        <p className="osm-login-subtitle">
+          Accede con la cuenta de la tienda online para gestionar los pedidos.
+        </p>
+
+        {!browserOnline && (
+          <div className="osm-alert osm-alert--warning" role="alert">
+            {OFFLINE_LOGIN_MESSAGE}
+          </div>
+        )}
+
+        {loginError && (
+          <div className="osm-alert osm-alert--error" role="alert">
+            {loginError}
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} className="osm-login-form">
+          <div className="osm-field">
+            <label htmlFor="osm-login-email">Correo electrónico</label>
+            <input
+              id="osm-login-email"
+              type="email"
+              value={loginEmail}
+              onChange={(e) => {
+                setEmailTouched(true);
+                setLoginEmail(e.target.value);
+              }}
+              placeholder="usuario@tienda.com"
+              autoComplete="username"
+              required
+              disabled={loginLoading}
+            />
+          </div>
+
+          <div className="osm-field">
+            <label htmlFor="osm-login-password">Contraseña</label>
+            <input
+              id="osm-login-password"
+              type="password"
+              value={loginPassword}
+              onChange={(e) => {
+                setPasswordTouched(true);
+                setLoginPassword(e.target.value);
+              }}
+              placeholder="Contraseña"
+              autoComplete="current-password"
+              required
+              disabled={loginLoading}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="osm-btn-primary"
+            disabled={loginLoading || !browserOnline}
+          >
+            {loginLoading ? 'Iniciando sesión…' : 'Iniciar sesión'}
+          </button>
+        </form>
       </div>
-
-      <p className="online-store-hub-intro">Elige una opción</p>
-
-      <nav className="online-store-hub-grid" aria-label="Opciones de tienda online">
-        <button
-          type="button"
-          className="online-store-hub-tile online-store-hub-tile--orders"
-          onClick={() => setPanel('orders')}
-        >
-          <span className="online-store-hub-tile-icon" aria-hidden>
-            📦
-          </span>
-          <span className="online-store-hub-tile-title">Pedidos</span>
-          <span className="online-store-hub-tile-subtitle">Online</span>
-          <span className="online-store-hub-tile-hint">Gestiona los pedidos de la tienda online</span>
-        </button>
-
-        <button
-          type="button"
-          className="online-store-hub-tile online-store-hub-tile--cash"
-          onClick={() => setPanel('cash-express')}
-        >
-          <span className="online-store-hub-tile-icon" aria-hidden>
-            💵
-          </span>
-          <span className="online-store-hub-tile-title">Efectivo Express</span>
-          <span className="online-store-hub-tile-subtitle">Entrega de Efectivo</span>
-          <span className="online-store-hub-tile-hint">Entregas liberadas y registro de entrega (touch)</span>
-        </button>
-      </nav>
-
-      <div className="online-store-hub-secondary">
-        <button
-          type="button"
-          className="online-store-hub-tile-compact"
-          onClick={() => setPanel('servicios-recargas')}
-          aria-label="Abrir cobro de servicios y recargas"
-        >
-          <span className="online-store-hub-tile-compact-icon" aria-hidden>
-            📲
-          </span>
-          <span className="online-store-hub-tile-compact-text">
-            <span className="online-store-hub-tile-compact-title">Cobro de servicios y recargas</span>
-            <span className="online-store-hub-tile-compact-sub">
-              Reporte de saldo · recargas y pagos de servicios
-            </span>
-          </span>
-          <span className="online-store-hub-tile-compact-chevron" aria-hidden>
-            ›
-          </span>
-        </button>
-      </div>
     </div>
   );
 
-  const renderCashExpressPanel = () => (
-    <div className="online-store-cash-panel online-store-cash-panel--native">
-      <CashExpressCajeroPanel publicPortalUrl={cashExpressUrl} />
-    </div>
-  );
-
-  const renderServiciosRecargasPanel = () => (
-    <div className="online-store-servicios-stack">
-      <section
-        className="online-store-servicios-section"
-        aria-labelledby="online-store-servicios-abonos-heading"
-      >
-        <h3 id="online-store-servicios-abonos-heading" className="online-store-servicios-section-title">
-          Ventas totales de  (recargas y servicios)
-        </h3> 
-        <ServiciosRecargasAbonosPanel />
-      </section>
-    </div>
-  );
-
-  const renderAuthenticatedBody = () => {
-    if (panel === 'hub') return renderHubPanel();
-    if (panel === 'cash-express') return renderCashExpressPanel();
-    if (panel === 'servicios-recargas') return renderServiciosRecargasPanel();
-    return <OnlineStoreCajeroPanel />;
-  };
   return (
-    <div className="online-store-modal-overlay" onClick={onClose}>
-      <div className="online-store-modal-content" onClick={(e) => e.stopPropagation()}>
-        <Card className="online-store-modal-card">
-          <div className="online-store-modal-header">
-            <div className="online-store-modal-header-main">
-              {showBack && (
-                <button
-                  type="button"
-                  className="online-store-modal-back"
-                  onClick={() => setPanel('hub')}
-                  aria-label="Volver al menú principal"
-                >
-                  <span className="online-store-modal-back-icon" aria-hidden>
-                    ‹
-                  </span>
-                  <span className="online-store-modal-back-text">Menú</span>
-                </button>
-              )}
-              <h2 className="online-store-modal-title">
-                <span className="online-store-modal-icon" aria-hidden>
-                  {headerIcon}
-                </span>
-                {headerTitle}
+    <div className="osm-overlay" onClick={onClose} role="presentation">
+      <div
+        className="osm-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="osm-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="osm-header">
+          <div className="osm-header-brand">
+            <span className="osm-header-icon" aria-hidden>
+              🛒
+            </span>
+            <div className="osm-header-text">
+              <h2 id="osm-title" className="osm-title">
+                Tienda Online
               </h2>
+              <p className="osm-subtitle">Gestión de pedidos</p>
             </div>
-            <button type="button" className="online-store-modal-close" onClick={onClose} aria-label="Cerrar">
-              ✕
+          </div>
+
+          <div className="osm-header-actions">
+            {isAuthenticated && (
+              <>
+                <div className="osm-user" title={userEmail || userName}>
+                  <span className="osm-user-avatar" aria-hidden>
+                    {getInitials(userName)}
+                  </span>
+                  <span className="osm-user-info">
+                    <span className="osm-user-name">{userName}</span>
+                    {userEmail && <span className="osm-user-email">{userEmail}</span>}
+                  </span>
+                </div>
+                <button type="button" className="osm-btn-ghost" onClick={handleLogout}>
+                  <IoLogOutOutline aria-hidden />
+                  <span>Cerrar sesión</span>
+                </button>
+              </>
+            )}
+            <button type="button" className="osm-close" onClick={onClose} aria-label="Cerrar">
+              <IoClose aria-hidden />
             </button>
           </div>
+        </header>
 
-          <div className="online-store-modal-body">
-            {isAuthenticated ? (
-              renderAuthenticatedBody()
-            ) : (
-              <div className="online-store-login-container">
-                <div className="online-store-login-header">
-                  <h3>Iniciar sesión</h3>
-                  <p>Ingresa la contraseña de la tienda online para continuar.</p>
-                </div>
-
-                {!browserOnline && (
-                  <div className="online-store-offline-banner" role="alert">
-                    {OFFLINE_LOGIN_MESSAGE}
-                  </div>
-                )}
-
-                {loginError && <div className="online-store-error">⚠️ {loginError}</div>}
-
-                <form onSubmit={handleLogin} className="online-store-login-form">
-                  <div className="online-store-form-group">
-                    <label htmlFor="login-email" className="online-store-form-label">
-                      Correo electrónico
-                    </label>
-                    <input
-                      id="login-email"
-                      type="email"
-                      value={loginEmail}
-                      onChange={(e) => {
-                        setEmailTouched(true);
-                        setLoginEmail(e.target.value);
-                      }}
-                      className="online-store-form-input online-store-form-input--touch"
-                      autoComplete="username"
-                      required
-                      disabled={loginLoading}
-                    />
-                  </div>
-
-                  <div className="online-store-form-group">
-                    <label htmlFor="login-password" className="online-store-form-label">
-                      Contraseña
-                    </label>
-                    <input
-                      id="login-password"
-                      type="password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="online-store-form-input online-store-form-input--touch"
-                      autoComplete="current-password"
-                      required
-                      disabled={loginLoading}
-                    />
-                  </div>
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={loginLoading || !browserOnline}
-                    className="online-store-login-button online-store-login-button--touch"
-                  >
-                    {loginSubmitLabel}
-                  </Button>
-                </form>
-              </div>
-            )}
-          </div>
-
-          <div className="online-store-modal-footer">
-            <Button variant="secondary" onClick={onClose} className="online-store-footer-close--touch">
-              Cerrar
-            </Button>
-          </div>
-        </Card>
+        <div className="osm-body">
+          {isAuthenticated ? (
+            <div className="osm-orders">
+              <OnlineStoreCajeroPanel />
+            </div>
+          ) : (
+            renderLogin()
+          )}
+        </div>
       </div>
     </div>
   );

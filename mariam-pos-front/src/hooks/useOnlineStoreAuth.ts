@@ -45,17 +45,19 @@ export interface UseOnlineStoreAuthResult {
  * `isAuthenticated` arranca en true.
  */
 export function useOnlineStoreAuth(): UseOnlineStoreAuthResult {
-  // El usuario se prellenar desde la configuración de tienda online por sucursal
-  // (OnlineStoreConfig.username); la contraseña nunca se precarga ni se hardcodea.
-  const { username: configUsername } = useOnlineStoreConfig();
+  // Usuario y contraseña se precargan desde la configuración de tienda online por
+  // sucursal (OnlineStoreConfig.username / password) para que el cajero solo
+  // tenga que pulsar "Iniciar sesión". La contraseña se muestra oculta.
+  const { username: configUsername, password: configPassword } = useOnlineStoreConfig();
 
   const [isAuthenticated, setIsAuthenticated] = useState(() => isOnlineStoreAuthenticated());
   const [user, setUser] = useState<OnlineStoreUser>(() => getOnlineStoreUser());
   const [email, setEmailState] = useState('');
-  const [password, setPassword] = useState('');
-  // Marca si el cajero ya editó el email manualmente, para no pisarlo al
+  const [password, setPasswordState] = useState('');
+  // Marcan si el cajero ya editó los campos manualmente, para no pisarlos al
   // resolver la config de forma asíncrona.
   const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [browserOnline, setBrowserOnline] = useState(
@@ -68,6 +70,19 @@ export function useOnlineStoreAuth(): UseOnlineStoreAuthResult {
     setEmailState(value);
   }, []);
 
+  const setPassword = useCallback((value: string) => {
+    setPasswordTouched(true);
+    setPasswordState(value);
+  }, []);
+
+  // Restablece el formulario a los valores de la config (tras login/logout/401).
+  const resetForm = useCallback(() => {
+    setEmailState(configUsername ?? '');
+    setPasswordState(configPassword ?? '');
+    setEmailTouched(false);
+    setPasswordTouched(false);
+  }, [configUsername, configPassword]);
+
   // Prellena el email con el username de la config cuando resuelve, salvo que el
   // cajero ya haya escrito algo en el campo.
   useEffect(() => {
@@ -75,6 +90,13 @@ export function useOnlineStoreAuth(): UseOnlineStoreAuthResult {
       setEmailState(configUsername);
     }
   }, [configUsername, emailTouched]);
+
+  // Igual para la contraseña guardada en la config.
+  useEffect(() => {
+    if (!passwordTouched && configPassword) {
+      setPasswordState(configPassword);
+    }
+  }, [configPassword, passwordTouched]);
 
   useEffect(() => {
     const syncOnline = () => {
@@ -103,9 +125,7 @@ export function useOnlineStoreAuth(): UseOnlineStoreAuthResult {
         const response = await loginOnlineStore(email, password);
         setUser(response.user as Record<string, unknown>);
         setIsAuthenticated(true);
-        setEmailState(configUsername ?? '');
-        setEmailTouched(false);
-        setPassword('');
+        resetForm();
       } catch (err: unknown) {
         if (isNetworkLoginFailure(err)) {
           setLoginError(OFFLINE_LOGIN_MESSAGE);
@@ -117,33 +137,29 @@ export function useOnlineStoreAuth(): UseOnlineStoreAuthResult {
         setLoginLoading(false);
       }
     },
-    [email, password, configUsername],
+    [email, password, resetForm],
   );
 
   const logout = useCallback(() => {
     removeOnlineStoreToken();
     setIsAuthenticated(false);
     setUser(null);
-    setEmailState(configUsername ?? '');
-    setEmailTouched(false);
-    setPassword('');
+    resetForm();
     setLoginError(null);
-  }, [configUsername]);
+  }, [resetForm]);
 
   // Desloguea la UI en el acto cuando el interceptor detecta un 401 (token expirado).
   useEffect(() => {
     const handleUnauthorized = () => {
       setIsAuthenticated(false);
       setUser(null);
-      setEmailState(configUsername ?? '');
-      setEmailTouched(false);
-      setPassword('');
+      resetForm();
     };
     globalThis.addEventListener?.(ONLINE_STORE_UNAUTHORIZED_EVENT, handleUnauthorized);
     return () => {
       globalThis.removeEventListener?.(ONLINE_STORE_UNAUTHORIZED_EVENT, handleUnauthorized);
     };
-  }, [configUsername]);
+  }, [resetForm]);
 
   return {
     isAuthenticated,

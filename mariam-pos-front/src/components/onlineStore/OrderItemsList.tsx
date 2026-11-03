@@ -1,11 +1,16 @@
 import React from 'react';
+import { IoCheckmark, IoClose, IoAlert } from 'react-icons/io5';
 import type { StoreOrderItem } from '../../api/onlineStoreOrders';
-import '../../styles/components/orderItemsShared.css';
+import PresentationBadge from './OrderItemPresentation';
+import { formatItemQuantity, deliverLineTotal } from './orderItemUtils';
+// Shared `rvw-` order-flow styles (same look as Revisar / Preparar).
+import '../../styles/components/onlineStoreReviewModal.css';
 
 export type FlowStep = 'review' | 'preparation' | 'delivery';
 
 interface OrderItemsListProps {
   items: StoreOrderItem[];
+  /** Kept for API compatibility with callers; the layout is the same for every step. */
   flowStep: FlowStep;
 }
 
@@ -17,107 +22,97 @@ const formatPrice = (price: number) =>
     maximumFractionDigits: 2,
   }).format(price ?? 0);
 
-const OrderItemsList: React.FC<OrderItemsListProps> = ({ items, flowStep: _flowStep }) => {
-  const availableItems = items.filter(i => i.isAvailable !== false);
-  const unavailableItems = items.filter(i => i.isAvailable === false);
+/**
+ * Read-only list of the order items for the delivery step:
+ * items to deliver first, then the unavailable ones (customer already notified).
+ */
+const OrderItemsList: React.FC<OrderItemsListProps> = ({ items }) => {
+  const availableItems = items.filter((i) => i.isAvailable !== false);
+  const unavailableItems = items.filter((i) => i.isAvailable === false);
 
-  const globalTotal = availableItems.reduce((sum, item) => {
-    const qty = item.confirmedQuantity ?? item.quantity;
-    return sum + qty * item.unitPrice;
-  }, 0);
+  const renderName = (item: StoreOrderItem) => {
+    const name = item.productName ?? 'Producto';
+    return (
+      <span className="rvw-item-name-row">
+        <span className="rvw-item-name" title={name}>
+          {name}
+        </span>
+        <PresentationBadge item={item} />
+      </span>
+    );
+  };
 
   return (
-    <div className="order-items-shared">
-      {/* Section: Products to deliver */}
-      <div className="order-items-section">
-        <div className="order-items-section-header">
-          <span className="order-items-section-icon">📦</span>
-          <span className="order-items-section-title">A entregar</span>
-          <span className="order-items-section-count">{availableItems.length}</span>
-          {availableItems.length > 4 && (
-            <span className="order-items-scroll-hint">↕ desliza</span>
-          )}
-          <span className="order-items-section-total">
-            Total: <strong>{formatPrice(globalTotal)}</strong>
-          </span>
+    <section className="rvw-products" aria-label="Productos del pedido">
+      <div className="rvw-list-wrap">
+        <div className="rvw-group-head">
+          <span>A entregar</span>
+          <span className="rvw-group-count">{availableItems.length}</span>
         </div>
 
-        <div className="order-items-cards-wrap">
-          {availableItems.length === 0 ? (
-            <p className="order-items-empty">No hay productos disponibles para entregar.</p>
-          ) : (
-            availableItems.map((item, index) => {
-              const isPartial =
-                item.confirmedQuantity != null &&
-                item.confirmedQuantity < item.quantity;
+        {availableItems.length === 0 ? (
+          <p className="rvw-group-empty">No hay productos disponibles para entregar.</p>
+        ) : (
+          <ul className="rvw-list">
+            {availableItems.map((item, index) => {
               const deliverQty = item.confirmedQuantity ?? item.quantity;
-              const lineTotal = deliverQty * item.unitPrice;
-
+              const isPartial = item.confirmedQuantity != null && item.confirmedQuantity < item.quantity;
               return (
-                <div
+                <li
                   key={item.id ?? `avail-${index}`}
-                  className={`order-items-card ${isPartial ? 'order-items-card--partial' : ''}`}
+                  className={`rvw-item rvw-item--check rvw-item--deliver${isPartial ? ' rvw-item--partial' : ''}`}
                 >
-                  <div className="order-items-card-left">
-                    <span className="order-items-card-icon">
-                      {isPartial ? '⚠' : '✓'}
+                  <span className={`rvw-check rvw-check--static${isPartial ? ' rvw-check--partial' : ''}`} aria-hidden>
+                    {isPartial ? <IoAlert /> : <IoCheckmark />}
+                  </span>
+                  <div className="rvw-item-main">
+                    {renderName(item)}
+                    <span className="rvw-item-meta">
+                      {isPartial ? (
+                        <>
+                          Entregar <strong className="rvw-item-meta-warn">{formatItemQuantity(item, deliverQty)}</strong>{' '}
+                          de {item.quantity}
+                        </>
+                      ) : (
+                        <>Entregar {formatItemQuantity(item, deliverQty)}</>
+                      )}{' '}
+                      × {formatPrice(item.unitPrice)}
                     </span>
                   </div>
-                  <div className="order-items-card-body">
-                    <div className="order-items-card-name-row">
-                      <span className="order-items-card-name">{item.productName ?? 'Producto'}</span>
-                      {isPartial && (
-                        <span className="order-items-card-partial-badge">
-                          parcial: {deliverQty} de {item.quantity}
-                        </span>
-                      )}
-                    </div>
-                    <div className="order-items-card-detail">
-                      <span className="order-items-card-detail-item">
-                        <span className="order-items-card-label">Entregar:</span>
-                        <span className="order-items-card-value order-items-card-value--qty">{deliverQty}</span>
-                      </span>
-                      <span className="order-items-card-detail-sep">×</span>
-                      <span className="order-items-card-detail-item">
-                        <span className="order-items-card-label">P.U:</span>
-                        <span className="order-items-card-value">{formatPrice(item.unitPrice)}</span>
-                      </span>
-                      <span className="order-items-card-detail-sep">=</span>
-                      <span className="order-items-card-detail-item">
-                        <span className="order-items-card-label">Total:</span>
-                        <span className="order-items-card-value order-items-card-value--total">{formatPrice(lineTotal)}</span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                  <span className="rvw-item-subtotal">{formatPrice(deliverLineTotal(item))}</span>
+                </li>
               );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Section: Unavailable products */}
-      {unavailableItems.length > 0 && (
-        <div className="order-items-section order-items-section--unavailable">
-          <div className="order-items-section-header order-items-section-header--red">
-            <span className="order-items-section-icon">✕</span>
-            <span className="order-items-section-title">No disponibles</span>
-            <span className="order-items-section-count order-items-section-count--red">{unavailableItems.length}</span>
-            <span className="order-items-section-note">Cliente notificado</span>
-          </div>
-          <ul className="order-items-unavailable-list">
-            {unavailableItems.map((item, index) => (
-              <li key={item.id ?? `unavail-${index}`} className="order-items-unavailable-item">
-                <span className="order-items-unavailable-name">{item.productName ?? 'Producto'}</span>
-                <span className="order-items-unavailable-qty">
-                  Solicitado: {item.quantity} — {formatPrice(item.unitPrice)} c/u
-                </span>
-              </li>
-            ))}
+            })}
           </ul>
-        </div>
-      )}
-    </div>
+        )}
+
+        {unavailableItems.length > 0 && (
+          <>
+            <div className="rvw-group-head rvw-group-head--no">
+              <span>No disponibles</span>
+              <span className="rvw-group-count">{unavailableItems.length}</span>
+              <span className="rvw-group-note">Cliente notificado</span>
+            </div>
+            <ul className="rvw-list">
+              {unavailableItems.map((item, index) => (
+                <li key={item.id ?? `unavail-${index}`} className="rvw-item rvw-item--check rvw-item--unavailable">
+                  <span className="rvw-check rvw-check--disabled" aria-hidden>
+                    <IoClose />
+                  </span>
+                  <div className="rvw-item-main">
+                    {renderName(item)}
+                    <span className="rvw-item-meta">
+                      Solicitado {formatItemQuantity(item, item.quantity)} × {formatPrice(item.unitPrice)}
+                    </span>
+                  </div>
+                  <span className="rvw-badge rvw-badge--no">No disponible</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </section>
   );
 };
 

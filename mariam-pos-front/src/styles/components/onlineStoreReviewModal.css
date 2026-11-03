@@ -1,0 +1,1864 @@
+/* Online store — shared order-flow modal styles (prefix `rvw-`).
+   Used by "Revisar disponibilidad" (OnlineStoreReviewModal) and
+   "Preparar pedido" (OnlineStorePreparationModal) so both look the same.
+   Designed for grocery-style orders (~15+ items):
+   wide layout, compact one-line rows, sticky footer.
+   Stacking: Tienda Online modal = 1000, this modal = 1100, inner dialogs = 1200. */
+
+.rvw-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--modal-overlay-bg, rgba(15, 23, 42, 0.55));
+  backdrop-filter: blur(2px);
+  animation: rvw-fade 0.16s ease-out;
+}
+
+.rvw-modal {
+  width: min(1200px, 94vw);
+  height: min(88vh, 900px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #f8fafc;
+  border-radius: var(--modal-radius, 16px);
+  box-shadow: var(--modal-shadow, 0 24px 60px rgba(15, 23, 42, 0.28));
+  animation: rvw-pop 0.18s ease-out;
+}
+
+/* ---------------- Header ---------------- */
+
+.rvw-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 24px;
+  background: var(--modal-header-bg, #ffffff);
+  border-bottom: 1px solid var(--modal-header-border, #e5e7eb);
+}
+
+.rvw-header-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.rvw-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.01em;
+}
+
+.rvw-title-folio {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.rvw-subtitle {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rvw-close {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: var(--modal-header-close-bg, #f1f5f9);
+  color: var(--modal-header-close-fg, #64748b);
+  font-size: 1.375rem;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.rvw-close:hover:not(:disabled) {
+  background: var(--modal-header-close-bg-hover, #e2e8f0);
+  color: #0f172a;
+}
+
+.rvw-close:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------- Body layout ---------------- */
+
+/* Single column: the product table uses the full width (long names). */
+.rvw-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 24px;
+  /* Fallback scroll when extra content (map panel) exceeds the height. */
+  overflow-y: auto;
+}
+
+.rvw-products {
+  flex: 1;
+  /* Keeps the list usable when the address/map panel is expanded. */
+  min-height: 220px;
+}
+
+/* Shipping address strip (only for home delivery orders) */
+.rvw-context {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.rvw-products {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* ---------------- Product list ---------------- */
+
+.rvw-list-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rvw-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rvw-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 130px auto;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #f1f5f9;
+  transition: background 0.12s;
+}
+
+.rvw-item:last-child {
+  border-bottom: none;
+}
+
+.rvw-item:hover {
+  background: #fafbfc;
+}
+
+/* State accent */
+.rvw-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.rvw-item--available::before {
+  background: #059669;
+}
+
+.rvw-item--unavailable::before {
+  background: #dc2626;
+}
+
+.rvw-item--unavailable .rvw-item-name,
+.rvw-item--unavailable .rvw-item-subtotal {
+  color: #94a3b8;
+  text-decoration: line-through;
+  text-decoration-color: #cbd5e1;
+}
+
+.rvw-item-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-item--available .rvw-item-index {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.rvw-item--unavailable .rvw-item-index {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.rvw-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rvw-item-name {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  /* Long names wrap up to 2 lines instead of being cut on one line. */
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  word-break: break-word;
+}
+
+.rvw-item-name--link {
+  cursor: pointer;
+}
+
+.rvw-item-name--link:hover {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rvw-item-name--link:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.rvw-item-meta {
+  font-size: 0.8125rem;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rvw-item-meta-extra {
+  color: #94a3b8;
+}
+
+.rvw-item-subtotal {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-item-subtotal-old {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.rvw-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Segmented availability control */
+.rvw-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f5f9;
+}
+
+.rvw-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #475569;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+}
+
+.rvw-seg-btn svg {
+  font-size: 1.05rem;
+}
+
+.rvw-seg-btn:hover:not(:disabled) {
+  color: #0f172a;
+}
+
+.rvw-seg-btn--yes.is-active {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(5, 150, 105, 0.35);
+}
+
+.rvw-seg-btn--no.is-active {
+  background: #dc2626;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(220, 38, 38, 0.35);
+}
+
+.rvw-seg-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 1px;
+}
+
+.rvw-seg-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Quantity stepper (keeps its space when hidden so rows stay aligned) */
+.rvw-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: 150px;
+}
+
+.rvw-qty--hidden {
+  visibility: hidden;
+}
+
+.rvw-qty-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.rvw-qty-btn:hover:not(:disabled) {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.rvw-qty-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.rvw-qty-input {
+  width: 44px;
+  height: 34px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+.rvw-qty-input::-webkit-outer-spin-button,
+.rvw-qty-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.rvw-qty-input:focus {
+  outline: none;
+  border-color: var(--modal-field-focus, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.rvw-qty-of {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+/* ---------------- Checklist rows (Preparar pedido) ---------------- */
+
+.rvw-item--check {
+  grid-template-columns: 40px minmax(0, 1fr) 140px;
+}
+
+label.rvw-item--check {
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Native checkbox kept for a11y/keyboard, visually replaced by .rvw-check */
+.rvw-check-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.rvw-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid #cbd5e1;
+  border-radius: 9px;
+  background: #ffffff;
+  color: transparent;
+  font-size: 1.25rem;
+  transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.12s;
+}
+
+label.rvw-item--check:hover .rvw-check {
+  border-color: #059669;
+}
+
+.rvw-check-input:checked + .rvw-check {
+  border-color: #059669;
+  background: #059669;
+  color: #ffffff;
+}
+
+.rvw-check-input:focus-visible + .rvw-check {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+label.rvw-item--check:active .rvw-check {
+  transform: scale(0.94);
+}
+
+.rvw-check--disabled {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 1.1rem;
+}
+
+/* Prepared rows: keep the name readable (no strike), just tint it */
+.rvw-item--check.rvw-item--available .rvw-item-name {
+  color: #047857;
+}
+
+.rvw-item-meta-warn {
+  color: #b45309;
+}
+
+.rvw-badge {
+  justify-self: end;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rvw-badge--no {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.rvw-title-folio--prep {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+/* ---------------- Product name + presentation badge ---------------- */
+
+.rvw-item-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.rvw-item-name-row .rvw-item-name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* "📦 Paquete" — same convention as the online sales detail */
+.rvw-pres {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border: 1px solid #ddd6fe;
+  border-radius: 999px;
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* ---------------- Delivery step (Entregar pedido) ---------------- */
+
+.rvw-title-folio--delivery {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+/* Read-only status icon in the checkbox slot */
+.rvw-check--static {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.rvw-check--partial {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  color: #d97706;
+}
+
+.rvw-item--deliver::before {
+  background: #059669;
+}
+
+.rvw-item--partial::before {
+  background: #d97706;
+}
+
+/* Group headers inside the list ("A entregar" / "No disponibles") */
+.rvw-group-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #047857;
+}
+
+.rvw-group-head--no {
+  border-top: 1px solid #e2e8f0;
+  color: #b91c1c;
+}
+
+.rvw-group-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  text-align: center;
+}
+
+.rvw-group-head--no .rvw-group-count {
+  background: #dc2626;
+}
+
+.rvw-group-note {
+  margin-left: auto;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+
+.rvw-group-empty {
+  margin: 0;
+  padding: 28px 18px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 0.9rem;
+}
+
+/* Status strip with an optional discreet action on the right */
+.rvw-context--status {
+  align-items: center;
+}
+
+.rvw-context-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Discreet text-style button ("Ver domicilio") */
+.rvw-link-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #1d4ed8;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.rvw-link-btn svg {
+  font-size: 1rem;
+}
+
+.rvw-link-btn:hover {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.rvw-link-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+/* ---------------- Estimated delivery date (discreet inline editor) ---------------- */
+
+.rvw-eta-edit {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-height: 32px;
+  padding: 0 6px;
+  font-size: 0.8125rem;
+}
+
+/* Text-style link: no box, just muted text */
+.rvw-eta-edit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: #6d28d9;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.rvw-eta-edit-link:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.rvw-eta-edit-link:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.rvw-eta-edit-link:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rvw-eta-edit-link--muted {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.rvw-eta-edit-label {
+  font-weight: 600;
+  color: #475569;
+}
+
+.rvw-eta-edit-input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.rvw-eta-edit-input:focus {
+  outline: none;
+  border-color: #7c3aed;
+  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+}
+
+.rvw-eta-edit-input[aria-invalid='true'] {
+  border-color: #dc2626;
+}
+
+.rvw-eta-edit-error {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+/* ---------------- Suggested alternatives (unavailable items) ---------------- */
+
+.rvw-sugg {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rvw-sugg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid #c7d2fe;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.rvw-sugg-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rvw-sugg-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #6366f1;
+  cursor: pointer;
+}
+
+.rvw-sugg-chip-remove:hover:not(:disabled) {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.rvw-sugg-add {
+  font-size: 0.75rem;
+  color: #4f46e5;
+}
+
+.rvw-dot--sugg {
+  background: #6366f1;
+}
+
+/* Suggestion picker dialog */
+.rvw-dialog--picker {
+  max-width: 560px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.rvw-picker-sub {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: #64748b;
+}
+
+.rvw-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 20px 0;
+  min-height: 0;
+}
+
+.rvw-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #94a3b8;
+}
+
+.rvw-picker-search:focus-within {
+  border-color: var(--modal-field-focus, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.rvw-picker-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.9375rem;
+}
+
+.rvw-picker-count {
+  margin: 0;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.rvw-picker-results {
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+
+.rvw-picker-empty {
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 0.875rem;
+  color: #94a3b8;
+}
+
+.rvw-picker-empty--error {
+  color: #dc2626;
+}
+
+.rvw-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rvw-picker-list > li + li {
+  border-top: 1px solid #f1f5f9;
+}
+
+.rvw-picker-item {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 24px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  background: #ffffff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.rvw-picker-item:hover:not(:disabled) {
+  background: #f8fafc;
+}
+
+.rvw-picker-item.is-selected {
+  background: #eef2ff;
+}
+
+.rvw-picker-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rvw-picker-item:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: -2px;
+}
+
+.rvw-picker-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  overflow: hidden;
+  font-size: 1.25rem;
+}
+
+.rvw-picker-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.rvw-picker-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rvw-picker-name {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rvw-picker-code {
+  font-size: 0.75rem;
+  color: #94a3b8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.rvw-picker-price {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-picker-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4f46e5;
+  font-size: 1.25rem;
+}
+
+.rvw-picker-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 14px 20px;
+}
+
+.rvw-picker-footer .rvw-btn--primary {
+  min-width: 140px;
+}
+
+/* Read-only estimated date strip (Preparar / Entregar / confirm dialog) */
+.rvw-eta {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #ddd6fe;
+  border-radius: 10px;
+  background: #f5f3ff;
+  color: #5b21b6;
+  font-size: 0.875rem;
+}
+
+.rvw-eta strong {
+  color: #4c1d95;
+}
+
+.rvw-eta--block {
+  margin-bottom: 20px;
+}
+
+/* Shipping cost tags: green = free, amber = must be collected */
+.rvw-ship {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-ship--free {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.rvw-ship--paid {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.rvw-ship-amount {
+  color: #b45309;
+}
+
+/* Charge breakdown (confirm delivered step) */
+.rvw-charge {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.rvw-charge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.9375rem;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-charge-row--total {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.rvw-charge-row--total strong {
+  font-size: 1.375rem;
+  color: #059669;
+}
+
+/* "Domicilio de entrega" dialog */
+.rvw-dialog--address {
+  max-width: 720px;
+  padding: 0;
+}
+
+.rvw-address-body {
+  padding: 18px 20px 20px;
+}
+
+.rvw-address-text {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* Sub-steps (confirm delivered / cancel reasons / confirm cancel) */
+.rvw-body--center {
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+}
+
+.rvw-step-card {
+  width: 100%;
+  max-width: 520px;
+  padding: 28px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+}
+
+.rvw-step-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 16px;
+  font-size: 1.75rem;
+}
+
+.rvw-step-icon--ok {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.rvw-step-icon--no {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.rvw-step-card .rvw-confirm-text {
+  text-align: center;
+}
+
+.rvw-step-address {
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.rvw-step-address code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.rvw-reason-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.8125rem;
+}
+
+.rvw-reason-preview strong {
+  font-size: 0.9375rem;
+  color: #7f1d1d;
+}
+
+.rvw-reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  border: none;
+}
+
+.rvw-reasons legend {
+  margin-bottom: 8px;
+}
+
+.rvw-reason {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.rvw-reason:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.rvw-reason.is-selected {
+  border-color: #dc2626;
+  background: #fef2f2;
+  color: #7f1d1d;
+}
+
+.rvw-reason-radio {
+  width: 18px;
+  height: 18px;
+  accent-color: #dc2626;
+}
+
+.rvw-textarea {
+  padding: 10px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: #0f172a;
+  resize: vertical;
+}
+
+.rvw-textarea:focus {
+  outline: none;
+  border-color: var(--modal-field-focus, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.rvw-step-card .rvw-field {
+  margin-bottom: 16px;
+}
+
+/* ---------------- Shared bits (chip / status dot) ---------------- */
+
+.rvw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.rvw-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.rvw-dot--yes {
+  background: #059669;
+}
+
+.rvw-dot--no {
+  background: #dc2626;
+}
+
+.rvw-dot--partial {
+  background: #d97706;
+}
+
+.rvw-dot--pending {
+  background: #cbd5e1;
+}
+
+/* ---------------- Footer: client · counters · totals · actions ---------------- */
+
+.rvw-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 14px 24px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.rvw-foot-block {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.rvw-foot-block + .rvw-foot-block {
+  padding-left: 24px;
+  border-left: 1px solid #e2e8f0;
+}
+
+.rvw-foot-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+/* Client */
+.rvw-foot-client {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 240px;
+}
+
+.rvw-foot-strong {
+  max-width: 100%;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Counters */
+.rvw-foot-stats {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.rvw-foot-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.rvw-foot-stat strong {
+  color: #0f172a;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-foot-stat--warn,
+.rvw-foot-stat--warn strong {
+  color: #b45309;
+}
+
+/* Totals */
+.rvw-foot-totals {
+  gap: 20px;
+  margin-left: auto;
+}
+
+.rvw-foot-total {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.rvw-foot-total-value {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rvw-foot-total--main .rvw-foot-total-value {
+  font-size: 1.375rem;
+  font-weight: 800;
+  color: #059669;
+}
+
+.rvw-footer-actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* ---------------- Buttons ---------------- */
+
+.rvw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+}
+
+.rvw-btn:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.rvw-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.rvw-btn--primary {
+  min-width: 230px;
+  background: var(--modal-search-bg, #2563eb);
+  color: var(--modal-search-fg, #ffffff);
+}
+
+.rvw-btn--primary:hover:not(:disabled) {
+  background: var(--modal-search-bg-hover, #1d4ed8);
+}
+
+.rvw-btn--secondary {
+  background: var(--modal-close-bg, #f1f5f9);
+  color: var(--modal-close-fg, #334155);
+}
+
+.rvw-btn--secondary:hover:not(:disabled) {
+  background: var(--modal-close-bg-hover, #e2e8f0);
+}
+
+.rvw-btn--success {
+  min-width: 230px;
+  background: #059669;
+  color: #ffffff;
+}
+
+.rvw-btn--success:hover:not(:disabled) {
+  background: #047857;
+}
+
+.rvw-btn--danger {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.rvw-btn--danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.rvw-btn--danger-ghost {
+  border-color: #fecaca;
+  background: #ffffff;
+  color: #b91c1c;
+}
+
+.rvw-btn--danger-ghost:hover:not(:disabled) {
+  background: #fef2f2;
+}
+
+.rvw-step-card .rvw-btn--success {
+  min-width: 0;
+}
+
+/* ---------------- States ---------------- */
+
+.rvw-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 40px 20px;
+  color: #64748b;
+  text-align: center;
+}
+
+.rvw-state p {
+  margin: 0;
+}
+
+.rvw-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid #e2e8f0;
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  animation: rvw-spin 0.8s linear infinite;
+}
+
+/* ---------------- Inner dialogs (product detail / confirm) ---------------- */
+
+.rvw-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+  animation: rvw-fade 0.14s ease-out;
+}
+
+.rvw-dialog {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
+  animation: rvw-pop 0.16s ease-out;
+}
+
+.rvw-dialog--product {
+  max-width: 400px;
+  padding: 0;
+}
+
+.rvw-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 14px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.rvw-dialog-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rvw-product {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.rvw-product-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 240px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  overflow: hidden;
+}
+
+.rvw-product-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rvw-product-noimg {
+  font-size: 0.875rem;
+  color: #94a3b8;
+}
+
+.rvw-product-name {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: #0f172a;
+  text-align: center;
+}
+
+.rvw-product-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  font-size: 0.875rem;
+  color: #64748b;
+}
+
+.rvw-product-code strong {
+  color: #0f172a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+
+.rvw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rvw-field label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.rvw-field input {
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 1rem;
+  color: #0f172a;
+}
+
+.rvw-field input:focus {
+  outline: none;
+  border-color: var(--modal-field-focus, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.18);
+}
+
+.rvw-scan {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.rvw-scan--ok {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.rvw-scan--fail {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+/* Confirm dialog */
+.rvw-confirm-title {
+  margin: 0 0 6px;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rvw-confirm-text {
+  margin: 0 0 14px;
+  font-size: 0.9rem;
+  color: #64748b;
+}
+
+.rvw-confirm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.rvw-confirm-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9375rem;
+  color: #334155;
+}
+
+.rvw-confirm-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  margin-bottom: 20px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 0.9375rem;
+}
+
+.rvw-confirm-total strong {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rvw-confirm-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.rvw-confirm-actions .rvw-btn {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------------- Responsive ---------------- */
+
+/* Medium screens: the footer wraps into two lines (info on top, actions below). */
+@media (max-width: 1180px) {
+  .rvw-body {
+    padding: 14px 16px;
+  }
+
+  .rvw-footer {
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 12px 16px;
+  }
+
+  .rvw-foot-block + .rvw-foot-block {
+    padding-left: 20px;
+  }
+
+  .rvw-footer-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* Tablet/phone: rows wrap into two lines and the footer stacks. */
+@media (max-width: 820px) {
+  .rvw-modal {
+    width: 100vw;
+    height: 100vh;
+    border-radius: 0;
+  }
+
+  .rvw-overlay {
+    padding: 0;
+  }
+
+  .rvw-body {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .rvw-products {
+    min-height: auto;
+    overflow: visible;
+  }
+
+  .rvw-list-wrap {
+    overflow: visible;
+  }
+
+  .rvw-item {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-areas:
+      'index main subtotal'
+      'index actions actions';
+    row-gap: 10px;
+  }
+
+  .rvw-item-index {
+    grid-area: index;
+    align-self: start;
+  }
+
+  .rvw-item-main {
+    grid-area: main;
+  }
+
+  .rvw-item-subtotal {
+    grid-area: subtotal;
+  }
+
+  .rvw-item-actions {
+    grid-area: actions;
+    flex-wrap: wrap;
+  }
+
+  /* Checklist rows keep a simple 3-column line on small screens. */
+  .rvw-item.rvw-item--check {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-areas: none;
+  }
+
+  .rvw-item.rvw-item--check > * {
+    grid-area: auto;
+  }
+
+  .rvw-foot-block + .rvw-foot-block {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .rvw-foot-client {
+    max-width: none;
+    flex: 1 1 100%;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .rvw-foot-totals {
+    margin-left: 0;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .rvw-footer-actions .rvw-btn {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* ---------------- Animations ---------------- */
+
+@keyframes rvw-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rvw-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rvw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rvw-overlay,
+  .rvw-modal,
+  .rvw-layer,
+  .rvw-dialog {
+    animation: none;
+  }
+}

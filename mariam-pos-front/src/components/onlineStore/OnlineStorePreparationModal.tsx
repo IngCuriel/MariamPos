@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { IoClose, IoCheckmark } from 'react-icons/io5';
 import { fetchOnlineStoreOrderById, markOnlineStoreOrderReady, type StoreOrder, type StoreOrderItem } from '../../api/onlineStoreOrders';
 import { ORDER_STATUS } from '../../constants/onlineStoreOrderStatus';
+import PresentationBadge from './OrderItemPresentation';
+import { formatItemQuantity, formatEstimatedAvailableAt } from './orderItemUtils';
+// Shared `rvw-` base styles (same look as "Revisar disponibilidad").
+import '../../styles/components/onlineStoreReviewModal.css';
 
 export interface OnlineStorePreparationModalProps {
   open: boolean;
@@ -16,6 +21,21 @@ const formatPrice = (price: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(price ?? 0);
+
+const formatDateTime = (iso?: string) => {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('es-MX', {
+      timeZone: 'America/Mexico_City',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+};
 
 const OnlineStorePreparationModal: React.FC<OnlineStorePreparationModalProps> = ({
   open,
@@ -108,157 +128,254 @@ const OnlineStorePreparationModal: React.FC<OnlineStorePreparationModalProps> = 
     ? 'Marca cada producto al embolsarlo para envío.'
     : 'Marca cada producto al embolsarlo para entrega.';
 
+  // Display-only summary values (same per-line formula as before).
+  const lineTotal = (item: StoreOrderItem) => (item.confirmedQuantity ?? item.quantity) * item.unitPrice;
+  const availableCount = items.filter((item) => item.isAvailable !== false).length;
+  const unavailableCount = items.length - availableCount;
+  const pendingCount = Math.max(0, availableCount - preparedCount);
+  const totalToDeliver = items
+    .filter((item) => item.isAvailable !== false)
+    .reduce((sum, item) => sum + lineTotal(item), 0);
+  const clientName = order?.user?.name || order?.user?.email || '—';
+  const estimatedLabel = formatEstimatedAvailableAt(order?.estimatedAvailableAt);
+
   const handleOverlayKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') onClose?.();
   };
 
+  const renderState = (message: string) => (
+    <div className="rvw-state">
+      <p>{message}</p>
+      <button type="button" className="rvw-btn rvw-btn--secondary" onClick={onClose}>
+        Cerrar
+      </button>
+    </div>
+  );
+
+  const renderItem = (item: StoreOrderItem, index: number) => {
+    const key = getItemKey(item, index);
+    const isUnavailable = item.isAvailable === false;
+    const isChecked = Boolean(preparedItems[key]);
+    const isPartial =
+      !isUnavailable && item.confirmedQuantity != null && item.confirmedQuantity !== item.quantity;
+    const name = item.productName ?? 'Producto';
+    const rowClass = [
+      'rvw-item',
+      'rvw-item--check',
+      isChecked ? 'rvw-item--available' : '',
+      isUnavailable ? 'rvw-item--unavailable' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const content = (
+      <>
+        {isUnavailable ? (
+          <span className="rvw-check rvw-check--disabled" aria-hidden>
+            <IoClose />
+          </span>
+        ) : (
+          <>
+            <input
+              type="checkbox"
+              checked={isChecked}
+              onChange={() => togglePrepared(key)}
+              className="rvw-check-input"
+              aria-label={`Preparado: ${name}`}
+            />
+            <span className="rvw-check" aria-hidden>
+              <IoCheckmark />
+            </span>
+          </>
+        )}
+
+        <div className="rvw-item-main">
+          <span className="rvw-item-name-row">
+            <span className="rvw-item-name" title={name}>
+              {name}
+            </span>
+            <PresentationBadge item={item} />
+          </span>
+          <span className="rvw-item-meta">
+            {isPartial ? (
+              <>
+                Entregar{' '}
+                <strong className="rvw-item-meta-warn">
+                  {formatItemQuantity(item, item.confirmedQuantity ?? item.quantity)}
+                </strong>{' '}
+                de {item.quantity}
+              </>
+            ) : (
+              <>{formatItemQuantity(item, item.quantity)}</>
+            )}{' '}
+            × {formatPrice(item.unitPrice)}
+          </span>
+        </div>
+
+        {isUnavailable ? (
+          <span className="rvw-badge rvw-badge--no">No disponible</span>
+        ) : (
+          <span className="rvw-item-subtotal">{formatPrice(lineTotal(item))}</span>
+        )}
+      </>
+    );
+
+    return (
+      <li key={String(key)}>
+        {isUnavailable ? (
+          <div className={rowClass}>{content}</div>
+        ) : (
+          <label className={rowClass}>{content}</label>
+        )}
+      </li>
+    );
+  };
+
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <div className="rvw-state">
+          <div className="rvw-spinner" aria-hidden />
+          <p>Cargando pedido…</p>
+        </div>
+      );
+    }
+    if (!order) return renderState('No se pudo cargar el pedido.');
+    if (order.status !== ORDER_STATUS.IN_PREPARATION) {
+      return renderState('Este pedido ya no está en preparación.');
+    }
+
+    return (
+      <>
+        <div className="rvw-body">
+          <div className="rvw-context">
+            <span aria-hidden>{deliveryIcon}</span>
+            <span>
+              <strong>{deliveryLabel}:</strong> {deliveryText}
+            </span>
+          </div>
+
+          {estimatedLabel && (
+            <div className="rvw-eta">
+              <span aria-hidden>📅</span>
+              <span>
+                Sobre pedido · disponible a partir del <strong>{estimatedLabel}</strong>
+              </span>
+            </div>
+          )}
+
+          <section className="rvw-products" aria-label="Productos a preparar">
+            <div className="rvw-list-wrap">
+              <ul className="rvw-list">{items.map(renderItem)}</ul>
+            </div>
+          </section>
+        </div>
+
+        <footer className="rvw-footer">
+          <div className="rvw-foot-block rvw-foot-client">
+            <span className="rvw-foot-label">Cliente</span>
+            <span className="rvw-foot-strong" title={clientName}>
+              {clientName}
+            </span>
+            <span className="rvw-chip">
+              <span aria-hidden>{deliveryIcon}</span>
+              {deliveryLabel}
+            </span>
+          </div>
+
+          <div className="rvw-foot-block rvw-foot-stats" aria-label="Resumen de preparación">
+            <span className="rvw-foot-stat">
+              <span className="rvw-dot rvw-dot--yes" aria-hidden />
+              <strong>
+                {preparedCount} de {availableCount}
+              </strong>{' '}
+              Preparados
+            </span>
+            {unavailableCount > 0 && (
+              <span className="rvw-foot-stat">
+                <span className="rvw-dot rvw-dot--no" aria-hidden />
+                <strong>{unavailableCount}</strong> No disp.
+              </span>
+            )}
+            <span className={`rvw-foot-stat${pendingCount > 0 ? ' rvw-foot-stat--warn' : ''}`}>
+              <span className="rvw-dot rvw-dot--pending" aria-hidden />
+              <strong>{pendingCount}</strong> Por preparar
+            </span>
+          </div>
+
+          <div className="rvw-foot-block rvw-foot-totals">
+            <span className="rvw-foot-total rvw-foot-total--main">
+              <span className="rvw-foot-label">Total a entregar</span>
+              <span className="rvw-foot-total-value">{formatPrice(totalToDeliver)}</span>
+            </span>
+          </div>
+
+          <div className="rvw-footer-actions">
+            <button type="button" className="rvw-btn rvw-btn--secondary" onClick={onClose} disabled={submitting}>
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="rvw-btn rvw-btn--primary"
+              onClick={handleMarkReadyClick}
+              disabled={!allPrepared || submitting}
+              title={allPrepared ? undefined : 'Marca todos los productos como preparados para continuar.'}
+            >
+              {submitting ? 'Procesando…' : readyButtonLabel}
+            </button>
+          </div>
+        </footer>
+      </>
+    );
+  };
+
   return (
     <div
-      className="cajero-prep-modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="cajero-prep-modal-title"
+      className="rvw-overlay"
+      role="presentation"
       onClick={(e) => e.target === e.currentTarget && onClose?.()}
       onKeyDown={handleOverlayKeyDown}
     >
-      <div className="cajero-prep-modal">
-        <header className="cajero-prep-modal-header">
-          <h2 id="cajero-prep-modal-title" className="cajero-prep-modal-title">Preparar</h2>
-          <div className="cajero-flow-steps-inline">
-            <span className="cajero-flow-dot cajero-flow-dot--done" title="Paso 1: Disponibilidad">✓</span>
-            <span className="cajero-flow-line cajero-flow-line--done" />
-            <span className="cajero-flow-dot cajero-flow-dot--active" title="Paso 2: Preparar">2</span>
-            <span className="cajero-flow-line" />
-            <span className="cajero-flow-dot cajero-flow-dot--pending" title="Paso 3: Entregar">3</span>
+      <div className="rvw-modal" role="dialog" aria-modal="true" aria-labelledby="prp-title">
+        <header className="rvw-header">
+          <div className="rvw-header-main">
+            <h2 id="prp-title" className="rvw-title">
+              Preparar pedido
+              {order && <span className="rvw-title-folio rvw-title-folio--prep">Pedido #{order.id}</span>}
+            </h2>
+            {order && (
+              <p className="rvw-subtitle">
+                {clientName}
+                {order.createdAt && <> · {formatDateTime(order.createdAt)}</>}
+                {' · '}
+                {items.length} {items.length === 1 ? 'producto' : 'productos'}
+              </p>
+            )}
           </div>
-          <button type="button" className="cajero-prep-modal-close" onClick={onClose} aria-label="Cerrar">
-            ×
+
+          <button type="button" className="rvw-close" onClick={onClose} aria-label="Cerrar">
+            <IoClose aria-hidden />
           </button>
         </header>
 
-        {loading ? (
-          <div className="cajero-prep-modal-loading">
-            <div className="cajero-prep-modal-spinner" aria-hidden />
-            <p>Cargando pedido...</p>
-          </div>
-        ) : !order ? (
-          <div className="cajero-prep-modal-error">
-            <p>No se pudo cargar el pedido.</p>
-            <button type="button" className="cajero-prep-modal-btn-secondary" onClick={onClose}>
-              Cerrar
-            </button>
-          </div>
-        ) : order.status !== ORDER_STATUS.IN_PREPARATION ? (
-          <div className="cajero-prep-modal-error">
-            <p>Este pedido ya no está en preparación.</p>
-            <button type="button" className="cajero-prep-modal-btn-secondary" onClick={onClose}>
-              Cerrar
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="cajero-prep-modal-topbar">
-              <span className="cajero-prep-modal-topbar-folio">#{order.id}</span>
-              <span className="cajero-prep-modal-topbar-badge">{deliveryIcon} {deliveryLabel}</span>
-              <span className="cajero-prep-modal-topbar-hint">{deliveryText}</span>
-            </div>
-
-            <div className="cajero-prep-modal-progress">
-              <span className="cajero-prep-modal-progress-text">
-                {preparedCount} de {items.length} productos preparados
-              </span>
-              <div className="cajero-prep-modal-progress-bar">
-                <div
-                  className="cajero-prep-modal-progress-fill"
-                  style={{ width: items.length ? `${(preparedCount / items.length) * 100}%` : 0 }}
-                />
-              </div>
-            </div>
-
-            <div className="cajero-prep-modal-list">
-              {items.map((item, index) => {
-                const key = getItemKey(item, index);
-                const isUnavailable = item.isAvailable === false;
-                return (
-                  <label
-                    key={String(key)}
-                    className={`cajero-prep-modal-item ${preparedItems[key] ? 'cajero-prep-modal-item--checked' : ''} ${isUnavailable ? 'cajero-prep-modal-item--unavailable' : ''}`}
-                  >
-                    {!isUnavailable && (
-                      <>
-                        <input
-                          type="checkbox"
-                          checked={preparedItems[key] || false}
-                          onChange={() => togglePrepared(key)}
-                          className="cajero-prep-modal-item-checkbox"
-                          aria-label={`Preparado: ${item.productName ?? 'Producto'}`}
-                        />
-                        <span className="cajero-prep-modal-item-checkbox-custom" aria-hidden />
-                      </>
-                    )}
-                    <div className="cajero-prep-modal-item-content">
-                      <span className="cajero-prep-modal-item-name">
-                        {item.productName ?? 'Producto'}
-                        {isUnavailable && <span className="cajero-prep-modal-item-unavailable-badge">No disponible</span>}
-                      </span>
-                      <div className="cajero-prep-modal-item-breakdown">
-                        <span className="cajero-prep-modal-item-breakdown-row">
-                          <span className="cajero-prep-modal-item-breakdown-label">Solicitado:</span>
-                          <span className="cajero-prep-modal-item-breakdown-value">{item.quantity}</span>
-                        </span>
-                        {item.confirmedQuantity != null && item.confirmedQuantity !== item.quantity && (
-                          <span className="cajero-prep-modal-item-breakdown-row">
-                            <span className="cajero-prep-modal-item-breakdown-label">Disponible:</span>
-                            <span className={`cajero-prep-modal-item-breakdown-value ${isUnavailable ? 'cajero-prep-modal-item-breakdown-value--red' : 'cajero-prep-modal-item-breakdown-value--warn'}`}>
-                              {item.confirmedQuantity}
-                            </span>
-                          </span>
-                        )}
-                        <span className="cajero-prep-modal-item-breakdown-row">
-                          <span className="cajero-prep-modal-item-breakdown-label">P.U:</span>
-                          <span className="cajero-prep-modal-item-breakdown-value">{formatPrice(item.unitPrice)}</span>
-                        </span>
-                        <span className="cajero-prep-modal-item-breakdown-row">
-                          <span className="cajero-prep-modal-item-breakdown-label">Total:</span>
-                          <span className="cajero-prep-modal-item-breakdown-value cajero-prep-modal-item-breakdown-value--total">
-                            {formatPrice((item.confirmedQuantity ?? item.quantity) * item.unitPrice)}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
-
-            <footer className="cajero-prep-modal-footer">
-              <button
-                type="button"
-                className="cajero-prep-modal-btn-primary cajero-prep-modal-btn-full"
-                onClick={handleMarkReadyClick}
-                disabled={!allPrepared || submitting}
-              >
-                {submitting ? 'Procesando...' : readyButtonLabel}
-              </button>
-              {!allPrepared && items.length > 0 && (
-                <p className="cajero-prep-modal-footer-hint">
-                  Marca todos los productos como preparados para continuar.
-                </p>
-              )}
-            </footer>
-          </>
-        )}
+        {renderContent()}
       </div>
 
       {confirmOpen && (
-        <div className="cajero-prep-confirm-overlay" role="alertdialog" aria-modal="true">
-          <div className="cajero-prep-confirm-dialog">
-            <h3 className="cajero-prep-confirm-title">¿Continuar?</h3>
-            <p className="cajero-prep-confirm-message">{readyConfirmMessage}</p>
-            <div className="cajero-prep-confirm-actions">
+        <div className="rvw-layer" role="presentation">
+          <div className="rvw-dialog" role="alertdialog" aria-modal="true" aria-labelledby="prp-confirm-title">
+            <h3 id="prp-confirm-title" className="rvw-confirm-title">
+              ¿Continuar?
+            </h3>
+            <p className="rvw-confirm-text">{readyConfirmMessage}</p>
+            <div className="rvw-confirm-total">
+              <span>Total a entregar</span>
+              <strong>{formatPrice(totalToDeliver)}</strong>
+            </div>
+            <div className="rvw-confirm-actions">
               <button
                 type="button"
-                className="cajero-prep-modal-btn-secondary"
+                className="rvw-btn rvw-btn--secondary"
                 onClick={() => setConfirmOpen(false)}
                 disabled={submitting}
               >
@@ -266,11 +383,12 @@ const OnlineStorePreparationModal: React.FC<OnlineStorePreparationModalProps> = 
               </button>
               <button
                 type="button"
-                className="cajero-prep-modal-btn-primary"
+                className="rvw-btn rvw-btn--primary"
                 onClick={() => void handleConfirmMarkReady()}
                 disabled={submitting}
+                autoFocus
               >
-                {submitting ? 'Procesando...' : 'Sí, continuar'}
+                {submitting ? 'Procesando…' : 'Sí, continuar'}
               </button>
             </div>
           </div>

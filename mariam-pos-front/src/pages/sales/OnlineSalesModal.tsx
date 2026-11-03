@@ -51,7 +51,7 @@ const statusBadge = (status: string) => {
  * realiza aquí todavía (fuera de alcance de esta etapa).
  */
 const OnlineSalesModal: React.FC<OnlineSalesModalProps> = ({ isOpen, onClose, onSelect }) => {
-  const { username: configUsername, config } = useOnlineStoreConfig();
+  const { username: configUsername, password: configPassword, config } = useOnlineStoreConfig();
   const storeName = config?.storeName ?? null;
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -65,6 +65,7 @@ const OnlineSalesModal: React.FC<OnlineSalesModalProps> = ({ isOpen, onClose, on
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
+  const [passwordTouched, setPasswordTouched] = useState(false);
 
   const load = useCallback(async () => {
     // Requiere sesión en la tienda online (token propio).
@@ -109,16 +110,24 @@ const OnlineSalesModal: React.FC<OnlineSalesModalProps> = ({ isOpen, onClose, on
     }
   }, [isOpen, configUsername, emailTouched]);
 
-  // Al cerrar, limpia el formulario (el email vuelve al usuario de la config).
+  // Igual con la contraseña guardada en la config (se muestra oculta).
+  useEffect(() => {
+    if (isOpen && !passwordTouched && configPassword) {
+      setLoginPassword(configPassword);
+    }
+  }, [isOpen, configPassword, passwordTouched]);
+
+  // Al cerrar, restablece el formulario a las credenciales de la config.
   useEffect(() => {
     if (!isOpen) {
       setLoginEmail(configUsername ?? "");
-      setLoginPassword("");
+      setLoginPassword(configPassword ?? "");
       setEmailTouched(false);
+      setPasswordTouched(false);
       setLoginError(null);
       setLoginLoading(false);
     }
-  }, [isOpen, configUsername]);
+  }, [isOpen, configUsername, configPassword]);
 
   // Inicia sesión en la tienda online y, si tiene éxito, carga los pedidos.
   const handleLogin = async (e: React.FormEvent) => {
@@ -131,8 +140,9 @@ const OnlineSalesModal: React.FC<OnlineSalesModalProps> = ({ isOpen, onClose, on
     setLoginLoading(true);
     try {
       await loginOnlineStore(loginEmail.trim(), loginPassword);
-      setLoginPassword("");
+      setLoginPassword(configPassword ?? "");
       setEmailTouched(false);
+      setPasswordTouched(false);
       await load(); // ya autenticado → trae los pedidos
     } catch (err: any) {
       setLoginError(
@@ -211,7 +221,10 @@ const OnlineSalesModal: React.FC<OnlineSalesModalProps> = ({ isOpen, onClose, on
                       autoComplete="current-password"
                       value={loginPassword}
                       placeholder="Tu contraseña"
-                      onChange={(e) => setLoginPassword(e.target.value)}
+                      onChange={(e) => {
+                        setPasswordTouched(true);
+                        setLoginPassword(e.target.value);
+                      }}
                       disabled={loginLoading}
                     />
                   </div>

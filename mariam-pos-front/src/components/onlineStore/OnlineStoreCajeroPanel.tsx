@@ -76,30 +76,147 @@ function formatOrderDateTimeMexico(iso: string): string {
 
 const ORDER_AVAILABILITY_ONLINE_PICKUP = 'online_pickup';
 
-/** Etiqueta cuando el pedido viene del catálogo pickup en tienda online (orderAvailability). */
-function OrderOnlinePickupBadge({ order }: Readonly<{ order: StoreOrder }>) {
-  if (order.orderAvailability !== ORDER_AVAILABILITY_ONLINE_PICKUP) {
-    return null;
-  }
-  return (
-    <span className="cajero-tienda-online-card-badge cajero-tienda-online-card-badge--online-pickup">
-      Disponible solo en tienda Online
-    </span>
-  );
+type OrderListTone = 'review' | 'preparation' | 'delivery';
+
+interface OrderDeliveryChip {
+  icon: string;
+  label: string;
 }
 
-/** Sucursal del pedido según API (`branch.name`). */
-function OrderBranchBadge({ order }: Readonly<{ order: StoreOrder }>) {
-  const name = order.branch?.name?.trim();
-  if (!name) return null;
+interface OrderListProps {
+  title: string;
+  description: string;
+  orders: StoreOrder[];
+  tone: OrderListTone;
+  /** Short verb for the row action button (e.g. "Revisar"). */
+  actionLabel: string;
+  /** ISO date used for the relative time column. */
+  getTime: (order: StoreOrder) => string;
+  /** When omitted, the "Entrega" column is not rendered (e.g. new orders). */
+  getDelivery?: (order: StoreOrder) => OrderDeliveryChip;
+  onOpen: (orderId: number) => void;
+}
+
+/**
+ * Compact list of orders (one row per order) with aligned columns:
+ * Folio · Cliente · Entrega · Productos · Total · Acción.
+ * Optimized to scan many orders at once on the POS screen.
+ */
+function OrderList({
+  title,
+  description,
+  orders,
+  tone,
+  actionLabel,
+  getTime,
+  getDelivery,
+  onOpen,
+}: Readonly<OrderListProps>) {
+  const count = orders.length;
+  const showDelivery = Boolean(getDelivery);
+  const sectionClass = [
+    'cajero-order-list',
+    `cajero-order-list--${tone}`,
+    showDelivery ? '' : 'cajero-order-list--no-delivery',
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <span
-      className="cajero-tienda-online-card-badge cajero-tienda-online-card-badge--branch"
-      title={`Sucursal: ${name}`}
-      aria-label={`Sucursal del pedido: ${name}`}
-    >
-      {name}
-    </span>
+    <section className={sectionClass} aria-label={title}>
+      <header className="cajero-order-list-head">
+        <h2 className="cajero-order-list-title">
+          {title}
+          <span className="cajero-order-list-count">
+            {count} {count === 1 ? 'pedido' : 'pedidos'}
+          </span>
+        </h2>
+        <p className="cajero-order-list-desc">{description}</p>
+      </header>
+
+      <div className="cajero-order-table">
+        {/* Visual column header only: each row carries a full aria-label. */}
+        <div className="cajero-order-row cajero-order-row--header" aria-hidden="true">
+          <span>Folio</span>
+          <span>Cliente</span>
+          {showDelivery && <span> Forma de Entrega</span>}
+          <span className="cajero-order-cell--num cajero-order-col-items">Productos</span>
+          <span className="cajero-order-cell--num">Total</span>
+          <span />
+        </div>
+
+        <ul className="cajero-order-items-list">
+        {orders.map((order) => {
+          const itemCount = order.items?.length ?? 0;
+          const clientName = order.user?.name || order.user?.email || '—';
+          const branchName = order.branch?.name?.trim();
+          const isOnlinePickup = order.orderAvailability === ORDER_AVAILABILITY_ONLINE_PICKUP;
+          const delivery = getDelivery ? getDelivery(order) : null;
+          const time = getTime(order);
+          const itemsLabel = `${itemCount} ${itemCount === 1 ? 'producto' : 'productos'}`;
+          const ariaParts = [
+            `${actionLabel} pedido ${order.id}`,
+            clientName,
+            delivery?.label,
+            itemsLabel,
+            formatPrice(order.total),
+          ].filter(Boolean);
+          return (
+            <li key={`${tone}-${order.id}`}>
+            <button
+              type="button"
+              className="cajero-order-row"
+              onClick={() => onOpen(order.id)}
+              aria-label={ariaParts.join(', ')}
+            >
+              <span className="cajero-order-cell cajero-order-cell--folio">
+                <span className="cajero-order-folio">#{order.id}</span>
+                <span className="cajero-order-time" title={formatOrderDateTimeMexico(time)}>
+                  {getRelativeTime(time)}
+                </span>
+              </span>
+
+              <span className="cajero-order-cell cajero-order-cell--client">
+                <span className="cajero-order-client">{clientName}</span>
+                {(branchName || isOnlinePickup) && (
+                  <span className="cajero-order-client-meta">
+                    {branchName && <span>{branchName}</span>}
+                    {isOnlinePickup && (
+                      <span className="cajero-order-tag">Solo tienda online</span>
+                    )}
+                  </span>
+                )}
+              </span>
+
+              {delivery && (
+                <span className="cajero-order-cell cajero-order-cell--delivery">
+                  <span className="cajero-order-chip">
+                    <span aria-hidden>{delivery.icon}</span>
+                    {delivery.label}
+                  </span>
+                </span>
+              )}
+
+              <span className="cajero-order-cell cajero-order-cell--num cajero-order-items cajero-order-col-items">
+                {itemsLabel}
+              </span>
+
+              <span className="cajero-order-cell cajero-order-cell--num cajero-order-total">
+                {formatPrice(order.total)}
+              </span>
+
+              <span className="cajero-order-cell cajero-order-cell--action">
+                <span className="cajero-order-action">
+                  {actionLabel}
+                  <span aria-hidden>›</span>
+                </span>
+              </span>
+            </button>
+            </li>
+          );
+        })}
+        </ul>
+      </div>
+    </section>
   );
 }
 
@@ -504,60 +621,15 @@ const OnlineStoreCajeroPanel: React.FC = () => {
           role="tabpanel"
           aria-labelledby="cajero-tab-por-hacer"
         >
-          <section className="cajero-tienda-online-section" aria-labelledby="section-review-title">
-            <h2 id="section-review-title" className="cajero-tienda-online-section-title">
-              En revisión
-            </h2>
-            <p className="cajero-tienda-online-section-desc">Confirma disponibilidad y notifica al cliente.</p>
-            <ul className="cajero-tienda-online-list">
-              {reviewOrders.map((order) => {
-                const itemCount = order.items?.length ?? 0;
-                const clientName = order.user?.name || order.user?.email || '—';
-                const showNewBadge = order.status === ORDER_STATUS.UNDER_REVIEW;
-                return (
-                  <li key={`review-${order.id}`} className="cajero-tienda-online-card">
-                    <button
-                      type="button"
-                      className="cajero-tienda-online-card-inner"
-                      onClick={() => setReviewOrderId(order.id)}
-                      aria-label={`Revisar pedido ${order.id}, ${clientName}`}
-                    >
-                      <div className="cajero-tienda-online-card-top">
-                        <div className="cajero-tienda-online-card-folio-wrap">
-                          <span className="cajero-tienda-online-card-folio">
-                            Folio <strong>{order.id}</strong>
-                          </span>
-                          {showNewBadge && (
-                            <span className="cajero-tienda-online-card-badge" aria-hidden>
-                              Nuevo
-                            </span>
-                          )}
-                          <OrderBranchBadge order={order} />
-                          <OrderOnlinePickupBadge order={order} />
-                        </div>
-                        <span className="cajero-tienda-online-card-time">{getRelativeTime(order.createdAt)}</span>
-                      </div>
-                      <div className="cajero-tienda-online-card-body">
-                        <div className="cajero-tienda-online-card-row">
-                          <span className="cajero-tienda-online-card-label">Cliente</span>
-                          <span className="cajero-tienda-online-card-value cajero-tienda-online-card-client-name">
-                            {clientName}
-                          </span>
-                        </div>
-                        <div className="cajero-tienda-online-card-row cajero-tienda-online-card-row--footer">
-                          <span className="cajero-tienda-online-card-meta">
-                            {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
-                          </span>
-                          <span className="cajero-tienda-online-card-total">{formatPrice(order.total)}</span>
-                        </div>
-                      </div>
-                      <span className="cajero-tienda-online-card-cta">Revisar disponibilidad →</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <OrderList
+            title="En revisión"
+            description="Confirma disponibilidad y notifica al cliente."
+            orders={reviewOrders}
+            tone="review"
+            actionLabel="Revisar"
+            getTime={(o) => o.createdAt}
+            onOpen={setReviewOrderId}
+          />
         </div>
       )}
 
@@ -581,73 +653,16 @@ const OnlineStoreCajeroPanel: React.FC = () => {
           role="tabpanel"
           aria-labelledby="cajero-tab-confirmados"
         >
-          <section className="cajero-tienda-online-section" aria-labelledby="section-prep-title">
-            <h2
-              id="section-prep-title"
-              className="cajero-tienda-online-section-title cajero-tienda-online-section-title--priority"
-            >
-              Pedidos confirmados
-            </h2>
-            <p className="cajero-tienda-online-section-desc">
-              Prioridad: preparar para recoger en sucursal o enviar a domicilio.
-            </p>
-            <ul className="cajero-tienda-online-list">
-              {preparationOrders.map((order) => {
-                const itemCount = order.items?.length ?? 0;
-                const clientName = order.user?.name || order.user?.email || '—';
-                const deliveryInfo = getDeliveryTypeInfo(order);
-                return (
-                  <li key={`prep-${order.id}`} className="cajero-tienda-online-card cajero-tienda-online-card--preparation">
-                    <button
-                      type="button"
-                      className="cajero-tienda-online-card-inner"
-                      onClick={() => setPreparationOrderId(order.id)}
-                      aria-label={`Ver pedido ${order.id}, ${clientName}`}
-                    >
-                      <div className="cajero-tienda-online-card-top">
-                        <div className="cajero-tienda-online-card-folio-wrap">
-                          <span className="cajero-tienda-online-card-folio">
-                            Folio <strong>{order.id}</strong>
-                          </span>
-                          <span
-                            className="cajero-tienda-online-card-badge cajero-tienda-online-card-badge--confirmado"
-                            aria-hidden
-                          >
-                            Confirmado
-                          </span>
-                          <OrderBranchBadge order={order} />
-                          <OrderOnlinePickupBadge order={order} />
-                        </div>
-                        <span className="cajero-tienda-online-card-time">{getRelativeTime(order.createdAt)}</span>
-                      </div>
-                      <div className="cajero-tienda-online-card-delivery">
-                        <span className="cajero-tienda-online-card-delivery-icon" aria-hidden>
-                          {deliveryInfo.icon}
-                        </span>
-                        <span className="cajero-tienda-online-card-delivery-label">{deliveryInfo.label}</span>
-                        <p className="cajero-tienda-online-card-delivery-text">{deliveryInfo.text}</p>
-                      </div>
-                      <div className="cajero-tienda-online-card-body">
-                        <div className="cajero-tienda-online-card-row">
-                          <span className="cajero-tienda-online-card-label">Cliente</span>
-                          <span className="cajero-tienda-online-card-value cajero-tienda-online-card-client-name">
-                            {clientName}
-                          </span>
-                        </div>
-                        <div className="cajero-tienda-online-card-row cajero-tienda-online-card-row--footer">
-                          <span className="cajero-tienda-online-card-meta">
-                            {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
-                          </span>
-                          <span className="cajero-tienda-online-card-total">{formatPrice(order.total)}</span>
-                        </div>
-                      </div>
-                      <span className="cajero-tienda-online-card-cta">Ver detalle / Preparar →</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <OrderList
+            title="Pedidos confirmados"
+            description="Prepara para recoger en sucursal o enviar a domicilio."
+            orders={preparationOrders}
+            tone="preparation"
+            actionLabel="Preparar"
+            getTime={(o) => o.createdAt}
+            getDelivery={getDeliveryTypeInfo}
+            onOpen={setPreparationOrderId}
+          />
         </div>
       )}
 
@@ -671,73 +686,16 @@ const OnlineStoreCajeroPanel: React.FC = () => {
           role="tabpanel"
           aria-labelledby="cajero-tab-disponibles"
         >
-          <section className="cajero-tienda-online-section" aria-labelledby="section-delivery-title">
-            <h2
-              id="section-delivery-title"
-              className="cajero-tienda-online-section-title cajero-tienda-online-section-title--delivery"
-            >
-              Disponibles para entrega
-            </h2>
-            <p className="cajero-tienda-online-section-desc">
-              Listos para recoger en sucursal o en camino a domicilio. Valida con el cliente y marca como entregado o
-              cancela si aplica.
-            </p>
-            <ul className="cajero-tienda-online-list">
-              {deliveryOrders.map((order) => {
-                const itemCount = order.items?.length ?? 0;
-                const clientName = order.user?.name || order.user?.email || '—';
-                const deliveryInfo = getDeliveryAvailabilityInfo(order);
-                return (
-                  <li key={`delivery-${order.id}`} className="cajero-tienda-online-card cajero-tienda-online-card--delivery">
-                    <button
-                      type="button"
-                      className="cajero-tienda-online-card-inner"
-                      onClick={() => setDeliveryModalOrderId(order.id)}
-                      aria-label={`Entregar pedido ${order.id}, ${clientName}`}
-                    >
-                      <div className="cajero-tienda-online-card-top">
-                        <div className="cajero-tienda-online-card-folio-wrap">
-                          <span className="cajero-tienda-online-card-folio">
-                            Folio <strong>{order.id}</strong>
-                          </span>
-                          <span className="cajero-tienda-online-card-badge cajero-tienda-online-card-badge--delivery" aria-hidden>
-                            {deliveryInfo.label}
-                          </span>
-                          <OrderBranchBadge order={order} />
-                          <OrderOnlinePickupBadge order={order} />
-                        </div>
-                        <span className="cajero-tienda-online-card-time">
-                          {getRelativeTime(order.readyAt || order.updatedAt || order.createdAt)}
-                        </span>
-                      </div>
-                      <div className="cajero-tienda-online-card-delivery">
-                        <span className="cajero-tienda-online-card-delivery-icon" aria-hidden>
-                          {deliveryInfo.icon}
-                        </span>
-                        <span className="cajero-tienda-online-card-delivery-label">{deliveryInfo.label}</span>
-                        <p className="cajero-tienda-online-card-delivery-text">{deliveryInfo.text}</p>
-                      </div>
-                      <div className="cajero-tienda-online-card-body">
-                        <div className="cajero-tienda-online-card-row">
-                          <span className="cajero-tienda-online-card-label">Cliente</span>
-                          <span className="cajero-tienda-online-card-value cajero-tienda-online-card-client-name">
-                            {clientName}
-                          </span>
-                        </div>
-                        <div className="cajero-tienda-online-card-row cajero-tienda-online-card-row--footer">
-                          <span className="cajero-tienda-online-card-meta">
-                            {itemCount} {itemCount === 1 ? 'producto' : 'productos'}
-                          </span>
-                          <span className="cajero-tienda-online-card-total">{formatPrice(order.total)}</span>
-                        </div>
-                      </div>
-                      <span className="cajero-tienda-online-card-cta">Entregar →</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+          <OrderList
+            title="Disponibles para entrega"
+            description="Valida con el cliente y marca como entregado o cancela si aplica."
+            orders={deliveryOrders}
+            tone="delivery"
+            actionLabel="Entregar"
+            getTime={(o) => o.readyAt || o.updatedAt || o.createdAt}
+            getDelivery={getDeliveryAvailabilityInfo}
+            onOpen={setDeliveryModalOrderId}
+          />
         </div>
       )}
 

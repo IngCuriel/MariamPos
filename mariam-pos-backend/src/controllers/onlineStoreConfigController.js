@@ -19,13 +19,32 @@ export const PUBLIC_FIELDS = [
 
 /**
  * Proyecta un registro de OnlineStoreConfig a su forma pública:
- * copia solo PUBLIC_FIELDS y agrega hasPassword. Nunca incluye la
- * contraseña en claro (Req 2.5, 3.2).
+ * copia solo PUBLIC_FIELDS y agrega hasPassword.
+ *
+ * ADVERTENCIA DE SEGURIDAD: por requerimiento del producto, esta respuesta
+ * incluye además la contraseña DESCIFRADA en claro (`password`) para precargar
+ * el login de la tienda online en las terminales del POS. Esto expone la
+ * credencial a cualquiera con acceso a la pestaña Network/DevTools de la
+ * terminal. Se acepta ese riesgo de forma consciente; si se quiere revertir,
+ * eliminar el bloque `password` de abajo y volver a dejar la credencial como
+ * write-only.
  */
 export function toPublicConfig(record) {
   const out = {};
   for (const f of PUBLIC_FIELDS) out[f] = record[f];
   out.hasPassword = Boolean(record.password);
+  // Contraseña en claro para precarga del login (ver advertencia de seguridad).
+  // Si el descifrado falla (clave ausente/rotada o formato inválido) se degrada
+  // a null para no romper el GET: la config pública sigue respondiendo y el
+  // cajero puede escribir la contraseña a mano.
+  out.password = null;
+  if (record.password) {
+    try {
+      out.password = decrypt(record.password);
+    } catch (e) {
+      console.error("No se pudo descifrar la contraseña de tienda online:", e?.message);
+    }
+  }
   return out;
 }
 
