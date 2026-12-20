@@ -12,7 +12,8 @@ import {
 import { IoClose, IoPersonCircleOutline } from "react-icons/io5";
 import Swal from "sweetalert2";
 import { createRoot } from "react-dom/client";
-import type { ConfirmPaymentData } from "../../types/index";
+import type { ConfirmPaymentData, WalletChargeData } from "../../types/index";
+import WalletAuthModal from "./WalletAuthModal";
 import { getClientCreditSummary } from "../../api/credits";
 import TouchCalculator from "../../components/TouchCalculator";
 import "../../styles/pages/sales/paymentCheckout.css";
@@ -48,6 +49,11 @@ interface PaymentModalProps {
   confirmClient?: boolean;
   /** Texto de apoyo bajo el cliente (p. ej. el cliente original de la venta). */
   clientHint?: string;
+  /** El monedero requiere tienda online configurada y conexión. */
+  walletEnabled?: boolean;
+  /** Sucursal y cajero que se registran en el movimiento del monedero. */
+  walletBranch?: string;
+  cashierName?: string;
 }
 
 type PaymentMethod = "efectivo" | "tarjeta" | "transferencia" | "monedero" | "mixto" | "regalo";
@@ -136,6 +142,9 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   title = "Cobrar venta",
   confirmClient = false,
   clientHint,
+  walletEnabled = false,
+  walletBranch,
+  cashierName,
 }) => {
   const isCorrection = mode === "correction";
   const notifySuccess = useCallback(
@@ -148,6 +157,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const [paymentType, setPaymentType] = useState<PaymentMethod>("efectivo");
   // Se eligió "Regalo" sin cliente: esperando a que se seleccione uno.
   const [awaitingGiftClient, setAwaitingGiftClient] = useState(false);
+  // Cobro de monedero en curso (modal de escaneo + NIP). La promesa se resuelve
+  // con el cobro ya aplicado o con null si el cajero cancela.
+  const [walletRequest, setWalletRequest] = useState<{
+    amount: number;
+    resolve: (data: WalletChargeData | null) => void;
+  } | null>(null);
+  const requestWalletCharge = useCallback(
+    (amount: number) =>
+      new Promise<WalletChargeData | null>((resolve) => setWalletRequest({ amount, resolve })),
+    [],
+  );
   const [amountReceived, setAmountReceived] = useState<string>("");
   // Pago mixto: monto por método y referencia (opcional) por método sin efectivo.
   const [mixedAmounts, setMixedAmounts] = useState<Record<MixedKey, string>>(EMPTY_MIXED_AMOUNTS);
@@ -187,9 +207,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
     (method: PaymentMethod) => {
       if (hasContainersDeposit && !DEPOSIT_ALLOWED_METHODS.includes(method)) return false;
       if (method === "regalo" && !giftAllowed && !onRequestClient) return false;
+      // El monedero se cobra en la API al vender: no aplica al corregir ni sin tienda online.
+      if (method === "monedero" && (isCorrection || !walletEnabled)) return false;
       return true;
     },
-    [hasContainersDeposit, giftAllowed, onRequestClient],
+    [hasContainersDeposit, giftAllowed, onRequestClient, isCorrection, walletEnabled],
   );
 
   /**
@@ -211,7 +233,11 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   );
 
   const disabledReason = (method: PaymentMethod) =>
-    hasContainersDeposit && !DEPOSIT_ALLOWED_METHODS.includes(method)
+    method === "monedero" && isCorrection
+      ? "El monedero se cobra al vender; no se puede asignar al corregir un pago"
+      : method === "monedero" && !walletEnabled
+        ? "El monedero requiere tienda online configurada y conexión a internet"
+        : hasContainersDeposit && !DEPOSIT_ALLOWED_METHODS.includes(method)
       ? "Con depósito de envases solo se acepta efectivo o mixto"
       : method === "regalo" && !giftAllowed && !onRequestClient
         ? "Para registrar un regalo selecciona un cliente (no Público en General)"
@@ -407,6 +433,25 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       const cashForProducts = hasContainersDeposit ? Math.max(0, cashReceived - depositTotal) : cashReceived;
       const refOf = (key: MixedRefKey) => (mixedValues[key] > 0 ? mixedRefs[key].trim() || undefined : undefined);
 
+      // Parte en monedero: se cobra aquí (escaneo + NIP) justo antes de confirmar.
+      let walletCharge: WalletChargeData | undefined;
+      if (mixedValues.wallet > 0) {
+        if (isCorrection || !walletEnabled) {
+          Swal.fire({
+            icon: "warning",
+            title: "Monedero no disponible",
+            text: isCorrection
+              ? "El monedero se cobra al vender; no se puede asignar al corregir un pago."
+              : "El monedero requiere tienda online configurada y conexión a internet.",
+            confirmButtonText: "Entendido",
+          });
+          return;
+        }
+        const charge = await requestWalletCharge(mixedValues.wallet);
+        if (!charge) return;
+        walletCharge = charge;
+      }
+
       notifySuccess(`Cobro mixto registrado · ${money(totalNumber)}`);
       onConfirm({
         paymentType: "mixto",
@@ -420,7 +465,12 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
           transfer: mixedValues.transfer,
           wallet: mixedValues.wallet,
         },
-        mixedReferences: { card: refOf("card"), transfer: refOf("transfer"), wallet: refOf("wallet") },
+        mixedReferences: {
+          card: refOf("card"),
+          transfer: refOf("transfer"),
+          wallet: walletCharge?.reference,
+        },
+        walletCharge,
         containersDepositInfo: containersDepositInfo || null,
       });
       return;
@@ -519,6 +569,14 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       return;
     }
 
+    // Monedero: se cobra aquí (escaneo + NIP); la referencia la da la API.
+    let walletCharge: WalletChargeData | undefined;
+    if (paymentType === "monedero") {
+      const charge = await requestWalletCharge(totalNumber);
+      if (!charge) return;
+      walletCharge = charge;
+    }
+
     notifySuccess(
       paymentType === "efectivo"
         ? `Cobrado ${money(finalAmount)} · Cambio ${money(change)}`
@@ -531,10 +589,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
       paymentType,
       amountReceived: finalAmount,
       change,
-      paymentReference: isExactNonCash ? paymentReference.trim() || undefined : undefined,
+      paymentReference: walletCharge
+        ? walletCharge.reference
+        : isExactNonCash
+          ? paymentReference.trim() || undefined
+          : undefined,
+      walletCharge,
       containersDepositInfo: containersDepositInfo || null,
     });
   }, [
+    walletEnabled,
+    requestWalletCharge,
     hasContainersDeposit,
     isMethodAllowed,
     paymentType,
@@ -575,7 +640,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Otro modal encima (selector de clientes): el teclado es suyo.
-      if (suspended) return;
+      if (suspended || walletRequest) return;
       // Con una alerta abierta, el teclado es de la alerta.
       if (Swal.isVisible() && !Swal.getPopup()?.classList.contains("swal2-toast")) return;
 
@@ -626,7 +691,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [step, handleConfirm, onClose, goNext, goBack, moveSelection, selectMethod, suspended, paymentType, giftAllowed]);
+  }, [step, handleConfirm, onClose, goNext, goBack, moveSelection, selectMethod, suspended, walletRequest, paymentType, giftAllowed]);
 
   // Campo de monto con botón de calculadora.
   const renderAmountField = (opts: {
@@ -683,6 +748,7 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
   const selectedMethod = METHODS.find((m) => m.key === paymentType)!;
 
   return (
+    <>
     <div className={`pm2-overlay ${suspended ? "is-suspended" : ""}`} role="presentation">
       <div
         className={`pm2-modal ${step === 2 && paymentType === "mixto" ? "pm2-modal--wide" : ""}`}
@@ -817,7 +883,17 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
               ),
             })}
 
-          {step === 2 && isExactNonCash && (
+          {step === 2 && paymentType === "monedero" && (
+            <div className="pm2-summary-chip">
+              <span className="pm2-summary-chip-icon">{selectedMethod.icon}</span>
+              <span>
+                Se descontarán <strong>{money(totalNumber)}</strong> del monedero del cliente. Al confirmar se escanea la
+                tarjeta y se captura su NIP.
+              </span>
+            </div>
+          )}
+
+          {step === 2 && isExactNonCash && paymentType !== "monedero" && (
             <div className="pm2-field">
               <div className="pm2-summary-chip">
                 <span className="pm2-summary-chip-icon">{selectedMethod.icon}</span>
@@ -918,6 +994,10 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                       </div>
                       {row.key === "cash" ? (
                         <span className="pm2-mixed-noref">—</span>
+                      ) : row.key === "wallet" ? (
+                        <span className="pm2-mixed-noref" title="La referencia la genera el monedero al cobrar">
+                          {used ? "Automática" : "—"}
+                        </span>
                       ) : (
                         <input
                           className="pm2-input pm2-input--text pm2-input--compact"
@@ -994,13 +1074,35 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
                 className="pm2-btn pm2-btn--primary"
                 onClick={() => void handleConfirm()}
               >
-                {isCorrection ? "Guardar corrección" : "Confirmar cobro"} <span className="pm2-kbd">Enter</span>
+                {isCorrection
+                  ? "Guardar corrección"
+                  : paymentType === "monedero" || (paymentType === "mixto" && mixedValues.wallet > 0)
+                    ? "Escanear y cobrar"
+                    : "Confirmar cobro"}{" "}
+                <span className="pm2-kbd">Enter</span>
               </button>
             </>
           )}
         </div>
       </div>
     </div>
+    {walletRequest && (
+      <WalletAuthModal
+        amount={walletRequest.amount}
+        branch={walletBranch}
+        cashierName={cashierName}
+        client={client}
+        onSuccess={(data) => {
+          walletRequest.resolve(data);
+          setWalletRequest(null);
+        }}
+        onCancel={() => {
+          walletRequest.resolve(null);
+          setWalletRequest(null);
+        }}
+      />
+    )}
+    </>
   );
 };
 

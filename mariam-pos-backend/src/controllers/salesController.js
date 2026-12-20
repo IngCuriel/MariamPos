@@ -217,6 +217,17 @@ export const updateSalePaymentMethod = async (req, res) => {
 
     const reference = String(paymentReference ?? "").trim();
 
+    // El monedero se cobra en la tienda online al vender (escaneo + NIP): no se
+    // puede asignar después, porque no habría un cobro real detrás.
+    const walletRequested =
+      key === "monedero" || (key === "mixto" && Number(mixedParts?.wallet) > 0);
+    if (walletRequested) {
+      return res.status(400).json({
+        error: "El monedero se cobra al vender; no se puede asignar al corregir el método de pago.",
+        field: "paymentMethod",
+      });
+    }
+
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
       include: { shift: true, credit: true },
@@ -237,6 +248,16 @@ export const updateSalePaymentMethod = async (req, res) => {
       return res.status(409).json({
         error:
           "Solo se puede corregir el método de pago de ventas de un turno abierto.",
+      });
+    }
+
+    // Una venta cobrada con monedero ya descontó saldo en la tienda online: para
+    // corregirla hay que cancelarla (eso devuelve el saldo al monedero).
+    if (/WAL-\d{6,}/i.test(sale.paymentReference || "")) {
+      return res.status(409).json({
+        error:
+          "Esta venta se cobró con monedero electrónico. Cancélala para devolver el saldo; no se puede cambiar su método de pago.",
+        code: "WALLET_SALE",
       });
     }
 

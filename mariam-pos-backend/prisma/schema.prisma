@@ -241,6 +241,8 @@ model Client {
   // Campos de crédito
   allowCredit Boolean @default(false) // Si el cliente puede comprar a crédito
   creditLimit Float   @default(0) // Límite de crédito permitido
+  // Usuario de la tienda online ligado a este cliente (para cobrar con monedero).
+  onlineUserId String?
 
   // Relaciones
   credits           ClientCredit[] // Créditos pendientes del cliente
@@ -249,6 +251,7 @@ model Client {
   @@index([name])
   @@index([alias])
   @@index([phone])
+  @@index([onlineUserId])
 }
 
 model Sale {

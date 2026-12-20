@@ -118,3 +118,9 @@ export function buildMixedReference(refs: MixedReferences | undefined): string |
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
 }
+
+/** Referencia de cobro del monedero ("WAL-000123") guardada en la venta, o null. */
+export function extractWalletReference(paymentReference: string | null | undefined): string | null {
+  const match = String(paymentReference ?? "").match(/WAL-\d{6,}/i);
+  return match ? match[0].toUpperCase() : null;
+}

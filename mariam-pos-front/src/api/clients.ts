@@ -61,3 +61,20 @@ export const deleteClient = async (id: string): Promise<void> => {
   await clientAxios.delete(`/clients/${id}`);
 };
  
+/**
+ * Liga un cliente del POS con un usuario de la tienda online (monedero).
+ * Con `clientId` liga ese cliente; sin él usa el ya ligado, busca por teléfono o lo crea.
+ */
+export const linkOnlineClient = async (input: {
+  onlineUserId: string | number;
+  clientId?: string;
+  name?: string;
+  phone?: string | null;
+}): Promise<{ client: Client; created: boolean }> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.post<{ client: Client; created: boolean }>("/clients/link-online", {
+    ...input,
+    onlineUserId: String(input.onlineUserId),
+  });
+  return data;
+};

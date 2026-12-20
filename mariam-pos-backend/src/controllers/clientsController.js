@@ -132,6 +132,73 @@ export const updateClient = async (req, res) => {
   }
 };
 
+/**
+ * POST /clients/link-online { onlineUserId, name?, phone?, clientId? }
+ *
+ * Liga un cliente del POS con un usuario de la tienda online (monedero):
+ * - Con `clientId`: guarda el vínculo en ese cliente.
+ * - Sin `clientId`: usa el cliente ya ligado a ese usuario; si no hay, busca por
+ *   teléfono; si tampoco, lo crea con `name` y `phone`.
+ * Un usuario online solo puede estar ligado a un cliente, y un cliente a un usuario.
+ */
+export const linkOnlineClient = async (req, res) => {
+  try {
+    const { clientId, name, phone } = req.body ?? {};
+    const onlineUserId = String(req.body?.onlineUserId ?? "").trim();
+    if (!onlineUserId) {
+      return res.status(400).json({ error: "onlineUserId es obligatorio", field: "onlineUserId" });
+    }
+
+    const alreadyLinked = await prisma.client.findFirst({ where: { onlineUserId } });
+
+    if (clientId) {
+      const client = await prisma.client.findUnique({ where: { id: String(clientId) } });
+      if (!client) return res.status(404).json({ error: "Cliente no encontrado" });
+      if (client.onlineUserId && client.onlineUserId !== onlineUserId) {
+        return res.status(409).json({
+          error: "Este cliente ya está ligado a otro monedero.",
+          code: "CLIENT_ALREADY_LINKED",
+        });
+      }
+      if (alreadyLinked && alreadyLinked.id !== client.id) {
+        return res.status(409).json({
+          error: `Este monedero ya está ligado al cliente "${alreadyLinked.name}".`,
+          code: "WALLET_ALREADY_LINKED",
+          client: alreadyLinked,
+        });
+      }
+      const updated =
+        client.onlineUserId === onlineUserId
+          ? client
+          : await prisma.client.update({ where: { id: client.id }, data: { onlineUserId } });
+      return res.json({ client: updated, created: false });
+    }
+
+    if (alreadyLinked) return res.json({ client: alreadyLinked, created: false });
+
+    const cleanPhone = typeof phone === "string" ? phone.trim() : "";
+    if (cleanPhone) {
+      const byPhone = await prisma.client.findFirst({ where: { phone: cleanPhone, onlineUserId: null } });
+      if (byPhone) {
+        const updated = await prisma.client.update({ where: { id: byPhone.id }, data: { onlineUserId } });
+        return res.json({ client: updated, created: false });
+      }
+    }
+
+    const cleanName = typeof name === "string" ? name.trim() : "";
+    if (!cleanName) {
+      return res.status(400).json({ error: "El nombre es obligatorio para crear el cliente", field: "name" });
+    }
+    const created = await prisma.client.create({
+      data: { name: cleanName, phone: cleanPhone || null, onlineUserId },
+    });
+    return res.status(201).json({ client: created, created: true });
+  } catch (error) {
+    console.error("Error al ligar cliente con monedero:", error);
+    res.status(500).json({ error: "Error al ligar el cliente con el monedero" });
+  }
+};
+
 export const deleteClient = async (req, res) => {
   try {
     const { id } = req.params;

@@ -156,6 +156,7 @@ export interface Client {
   phone?: string; // Número de celular/teléfono
   allowCredit?: boolean; // Si el cliente puede comprar a crédito
   creditLimit?: number;  // Límite de crédito permitido
+  onlineUserId?: string | null; // Usuario de la tienda online ligado (monedero)
 }
 
 // Representa una venta con su lista de detalles
@@ -203,6 +204,16 @@ export interface SaleDetail {
   product: Product;
 }
 
+export interface WalletChargeData {
+  chargeId: string; // Clave de idempotencia del cobro (sirve para reversarlo)
+  reference: string; // WAL-000123
+  amount: number;
+  balance: number; // Saldo restante
+  owner: { userId: number; name: string; phone: string | null };
+  /** El cajero pidió ligar esta tarjeta al cliente de la venta (o crear/usar el del dueño). */
+  linkClient: boolean;
+}
+
 export interface ConfirmPaymentData {
    paymentType: string; // "efectivo" | "tarjeta" | "transferencia" | "monedero" | "mixto" | "regalo"
    amountReceived: number; // Total recibido (para efectivo) o total (para tarjeta/mixto)
@@ -213,6 +224,8 @@ export interface ConfirmPaymentData {
    mixedParts?: { cash: number; card: number; transfer: number; wallet: number };
    /** Mixto: referencia opcional por método sin efectivo. */
    mixedReferences?: { card?: string; transfer?: string; wallet?: string };
+   /** Cobro de monedero ya aplicado en la API (hay que reversarlo si la venta no se guarda). */
+   walletCharge?: WalletChargeData;
    paymentReference?: string; // Folio/referencia (obligatoria en tarjeta/transferencia/monedero; opcional en mixto)
    creditAmount?: number; // Monto a crédito (si hay faltante y se permite crédito)
    containersDepositInfo?: {

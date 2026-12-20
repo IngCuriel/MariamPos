@@ -5,10 +5,12 @@ import {
   createClient,
   updateClient,
   deleteClient,
+  linkOnlineClient,
 } from "../controllers/clientsController.js";
 const router = express.Router();
 
 router.get("/", getClients);
+router.post("/link-online", linkOnlineClient);
 router.get("/:id", getClientById);
 router.post("/", createClient);
 router.put("/:id", updateClient);

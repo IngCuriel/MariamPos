@@ -5,7 +5,8 @@ import ReasonPicker, { type ReasonSelection } from "./ReasonPicker";
 import { cancelSale } from "../../api/returns";
 import type { CancelSaleRequest, CancelSaleResponse, Sale } from "../../types/index";
 import "../../styles/pages/sales/paymentModal.css";
-import { isNonCashPayment } from "../../utils/paymentMethods";
+import { extractWalletReference, isNonCashPayment, paymentBreakdown } from "../../utils/paymentMethods";
+import { refundWalletCharge, isWalletApiError } from "../../api/wallet";
 
 interface CancelSaleModalProps {
   // Venta a cancelar. El modal usa su folio/total/sucursal/caja para armar el request.
@@ -112,6 +113,39 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
       };
 
       const response = await cancelSale(sale.id, body);
+
+      // Venta cobrada (total o en parte) con monedero: regresar el saldo al monedero.
+      // La venta ya quedó cancelada; si la devolución falla se avisa sin deshacerla.
+      const walletReference = extractWalletReference(sale.paymentReference);
+      const walletPart = paymentBreakdown(sale.paymentMethod, sale.total).wallet;
+      if (walletReference && walletPart > 0) {
+        try {
+          const refund = await refundWalletCharge({
+            reference: walletReference,
+            saleFolio: sale.folio || String(sale.id),
+            branch: sale.branch,
+            cashierName: createdBy ?? sale.createdBy,
+          });
+          void Swal.fire({
+            toast: true,
+            position: "top-end",
+            icon: "success",
+            title: `Se devolvieron $${refund.amount.toFixed(2)} al monedero`,
+            timer: 3000,
+            showConfirmButton: false,
+          });
+        } catch (refundError) {
+          await Swal.fire({
+            icon: "warning",
+            title: "Venta cancelada, pero no se devolvió el saldo",
+            html: `<p>No se pudo regresar el saldo al monedero (${walletReference}).</p>
+              <p style="margin-top:8px;font-size:0.9rem;color:#6b7280;">${
+                isWalletApiError(refundError) ? refundError.message : "Revisa la conexión."
+              } Avisa al administrador para devolverlo manualmente.</p>`,
+            confirmButtonText: "Entendido",
+          });
+        }
+      }
 
       // Entrega la respuesta al padre para abrir el comprobante (Req 10.1).
       onSuccess(response);

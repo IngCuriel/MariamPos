@@ -56,6 +56,8 @@ import { createPendingSale, type PendingSale } from "../../api/pendingSales";
 import PendingSalesModal from "./PendingSalesModal";
 import OnlineSalesModal from "./OnlineSalesModal";
 import type { StoreOrder } from "../../api/onlineStoreOrders";
+import { reverseWalletCharge } from "../../api/wallet";
+import { linkOnlineClient } from "../../api/clients";
 import { playAddProductSound } from "../../utils/sound";
 import { getContainers, type Container } from "../../api/containers";
 import { createCashMovement } from "../../api/cashRegister";
@@ -977,6 +979,21 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
     return acc + (item.price * item.quantity);
   }, 0);
 
+  /**
+   * Regresa al monedero un cobro cuya venta no se pudo guardar. Devuelve true si
+   * el saldo se regresó (o no había cobro de monedero).
+   */
+  const rollbackWalletCharge = async (charge?: ConfirmPaymentData["walletCharge"]): Promise<boolean> => {
+    if (!charge) return true;
+    try {
+      await reverseWalletCharge(charge.chargeId, "La venta no se pudo guardar en el POS");
+      return true;
+    } catch (error) {
+      console.error("No se pudo reversar el cobro del monedero:", charge.reference, error);
+      return false;
+    }
+  };
+
   const confirmPayment = async (data: ConfirmPaymentData) => {
     console.log("💰 Confirmando pago, datos recibidos:", {
       paymentType: data.paymentType,
@@ -988,10 +1005,18 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
 
     // Validar que haya turno activo
     if (!activeShift) {
+      // El monedero ya se había cobrado en el modal: regresar el saldo.
+      const walletReturned = await rollbackWalletCharge(data.walletCharge);
       Swal.fire({
         icon: "warning",
         title: "Turno no activo",
-        text: "Debe abrir un turno de caja antes de realizar ventas",
+        text:
+          "Debe abrir un turno de caja antes de realizar ventas" +
+          (data.walletCharge
+            ? walletReturned
+              ? ". El saldo del monedero fue devuelto."
+              : `. ATENCIÓN: no se pudo devolver el saldo del monedero (${data.walletCharge.reference}). Avisa al administrador.`
+            : ""),
         confirmButtonText: "Abrir Turno",
         showCancelButton: true,
         cancelButtonText: "Cancelar",
@@ -1004,7 +1029,10 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
     }
 
     setShowModal(false);
-    
+
+    // Venta creada en el POS (a partir de aquí ya no se reversa el monedero).
+    let saleCreated = false;
+
     // Mostrar loading mientras se procesa
     Swal.fire({
       title: "Procesando venta...",
@@ -1112,6 +1140,27 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         paymentMethod = PAYMENT_METHOD_WALLET;
       }
 
+      // Monedero: ligar la tarjeta con un cliente del POS (si el cajero lo pidió).
+      // Si el cliente de la venta es Público en General, se usa/crea el cliente del dueño.
+      let saleClientName = client;
+      if (data.walletCharge?.linkClient) {
+        try {
+          const owner = data.walletCharge.owner;
+          const { client: linked } = await linkOnlineClient({
+            onlineUserId: owner.userId,
+            clientId: selectedClient?.id,
+            name: owner.name,
+            phone: owner.phone,
+          });
+          saleClientName = linked.name;
+          setClient(linked.name);
+          setSelectedClient(linked);
+        } catch (linkError) {
+          // No bloquea la venta: el cobro ya se hizo y la venta se guarda con el cliente actual.
+          console.error("No se pudo ligar el monedero con el cliente:", linkError);
+        }
+      }
+
       // IMPORTANTE: El total de la venta es solo el subtotal de productos
       // El depósito de envases NO se suma al total de la venta porque:
       // 1. Se registra como movimiento de efectivo (ENTRADA) separado
@@ -1122,7 +1171,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         total: total, // Solo subtotal de productos (sin depósito de envases)
         status: "Pagado",
         paymentMethod: paymentMethod,
-        clientName: client,
+        clientName: saleClientName,
         createdBy: selectedCashier?.name || undefined, // Cajero que registró la venta
         amountReceived: data.amountReceived, // Monto recibido (efectivo)
         paymentReference: mixedReference || data.paymentReference || undefined, // Folio/ref (por método en mixto)
@@ -1153,6 +1202,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
       
       // 1️⃣ Crear la venta
       const responseCreateSale = await createSale(sale);
+      saleCreated = true;
       console.log("responseCreateSale", responseCreateSale);
       
       // 1.5️⃣ Si hay depósito de envases, crear movimiento de efectivo y guardar depósito
@@ -1372,10 +1422,18 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
       setSelectedClient(null);
     } catch (error) {
       console.error("Error ConfirmPayment", error);
+      // Si ya se cobró el monedero y la venta no se guardó, regresar el saldo.
+      let walletNote = "";
+      if (data.walletCharge && !saleCreated) {
+        const returned = await rollbackWalletCharge(data.walletCharge);
+        walletNote = returned
+          ? " El saldo del monedero fue devuelto."
+          : ` ATENCIÓN: no se pudo devolver el saldo del monedero (${data.walletCharge.reference}). Avisa al administrador.`;
+      }
       Swal.fire({
         icon: "error",
         title: "Error al procesar la venta",
-        text: "No se pudo completar la venta. Por favor intenta de nuevo.",
+        text: "No se pudo completar la venta. Por favor intenta de nuevo." + walletNote,
         confirmButtonText: "Entendido",
       });
     }
@@ -2379,6 +2437,9 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
             containersDepositInfo={containersDepositInfo}
             onRequestClient={() => setShowClientModal(true)}
             suspended={showClientModal}
+            walletEnabled={isOnlineStoreVisible && globalThis.navigator?.onLine !== false}
+            walletBranch={branch}
+            cashierName={selectedCashier?.name}
             onClose={() => {
               setShowModal(false);
               setContainersDepositInfo(null); // Limpiar información de depósitos
