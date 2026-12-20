@@ -18,7 +18,7 @@ import { getProductsFilters } from "../../api/products";
 import { createSale } from "../../api/sales";
 import { createCredit, getClientCreditSummary } from "../../api/credits";
 import { createInventoryMovement, getProductInventory } from "../../api/inventory";
-import { getActiveShift } from "../../api/cashRegister";
+import { getActiveShift, getAllOpenShifts } from "../../api/cashRegister";
 import type { CashRegisterShift } from "../../types";
 import Footer from "./Footer";
 import { useOnlineStoreConfig } from "../../hooks/useOnlineStoreConfig";
@@ -34,6 +34,14 @@ import PriceCheckModal from "./PriceCheckModal";
 import PromotionsModal from "./PromotionsModal";
 import SavePendingModal from "./SavePendingModal";
 import CategoryProductModal from "./CategoryProductModal";
+import OpenPriceProductsModal from "./OpenPriceProductsModal";
+import FrequentProductsCarousel from "./FrequentProductsCarousel";
+import {
+  PAYMENT_METHOD_TRANSFER,
+  PAYMENT_METHOD_WALLET,
+  buildMixedPaymentMethod,
+  buildMixedReference,
+} from "../../utils/paymentMethods";
 import QuickAddCalculator from "./QuickAddCalculator";
 import ShiftModal from "./ShiftModal";
 import CashMovementModal from "./CashMovementModal";
@@ -140,6 +148,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
   const [products, setProducts] = useState<Product[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [showOpenPriceModal, setShowOpenPriceModal] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
   const [showShiftModal, setShowShiftModal] = useState(false);
   const [showCashMovementModal, setShowCashMovementModal] = useState(false);
@@ -150,6 +159,8 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
   const [showPromotionsModal, setShowPromotionsModal] = useState(false); // 🎁 Promociones
   const [showSavePendingModal, setShowSavePendingModal] = useState(false); // 🕓 Guardar venta pendiente
   const [activeShift, setActiveShift] = useState<CashRegisterShift | null>(null);
+  // Cantidad de turnos abiertos en esta caja (>1 = anomalía: se avisa en la barra).
+  const [openShiftsCount, setOpenShiftsCount] = useState(0);
   const [productCounter, setProductCounter] = useState(1);
   const [containersDepositInfo, setContainersDepositInfo] = useState<{
     total: number;
@@ -223,77 +234,24 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
     attemptFocus();
   }, []);
 
-  // Función para agregar producto común directamente
-  const handleAddCommonProduct = useCallback(async () => {
-    // Crear un producto temporal con código 000000
-    const commonProduct: Product = {
-      id: 1,
-      code: '000000',
-      name: 'Producto Común',
-      status: 1,
-      saleType: 'Pieza',
-      price: 0,
-      cost: 0,
-      icon: '',
-      categoryId: '',
-    };
-
-    const result = await ProductComunModal(commonProduct);
-    setProducts([]);
-    
-    if (result) {
-      const quantity = result.cantidad;
-      console.log('Se vendió:', result.nombre, '--Cantidad-', result.cantidad, '-Precio-', result.precio, 'MXN');
-      
-      setCart((prev) => {
-        return [...prev, {
-          ...commonProduct,
-          name: result.nombre,
-          price: result.precio,
-          quantity
-        }];
-      });
-
-      // Reproducir sonido de confirmación
-      playAddProductSound();
-
-      Swal.fire({
-        icon: 'success',
-        title: `${result.nombre} agregado`,
-        timer: 2000,
-        showConfirmButton: false,
-        didClose: () => {
-          // Esperar a que SweetAlert2 se cierre completamente
-          setTimeout(() => {
-            setSearch("");
-            // Asegurar que ningún botón tenga el focus
-            const activeElement = document.activeElement as HTMLElement;
-            if (activeElement && (activeElement.tagName === 'BUTTON' || activeElement.classList.contains('btn-common-product'))) {
-              activeElement.blur();
-            }
-            focusSearchInput();
-          }, 400);
-        }
-      });
-    } else {
-      console.log('Venta cancelada');
-      // Esperar a que SweetAlert2 se cierre completamente
-      setTimeout(() => {
-        setSearch("");
-        // Asegurar que ningún botón tenga el focus
-        const activeElement = document.activeElement as HTMLElement;
-        if (activeElement && (activeElement.tagName === 'BUTTON' || activeElement.classList.contains('btn-common-product'))) {
-          activeElement.blur();
-        }
-        focusSearchInput();
-      }, 400);
-    }
-  }, [focusSearchInput]);
-
   // Verificar turno activo al cargar y cuando cambian branch/cashRegister
   useEffect(() => {
     checkActiveShift();
+    checkOpenShiftsCount();
   }, [branch, cashRegister]);
+
+  // Cuenta los turnos abiertos de esta caja. Solo se consulta al cargar y al
+  // cerrar el modal de turno (no tras cada venta: la consulta trae las ventas
+  // de cada turno y encarecería el cobro). Si falla, simplemente no avisa.
+  const checkOpenShiftsCount = async () => {
+    try {
+      const open = await getAllOpenShifts(cashRegister, branch);
+      setOpenShiftsCount(open.length);
+    } catch (error) {
+      console.error("Error al contar turnos abiertos:", error);
+      setOpenShiftsCount(0);
+    }
+  };
 
   const checkActiveShift = async () => {
     try {
@@ -489,7 +447,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         }
       } else if (e.key === "F3") {
         e.preventDefault();
-        handleAddCommonProduct();
+        setShowOpenPriceModal(true);
       } else if (e.key === "F4") {
         e.preventDefault();
         setShowShiftModal(true);
@@ -500,7 +458,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart, handleAddCommonProduct, activeShift, handleCheckoutWithContainers]);
+  }, [cart, activeShift, handleCheckoutWithContainers]);
 
   // Cada vez que cambie el carrito, lo guardamos
   useEffect(() => {
@@ -1133,10 +1091,25 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
       
       // Determinar el método de pago para guardar
       let paymentMethod = data.paymentType;
+      // Referencias de un pago mixto, combinadas en el único campo de la venta.
+      let mixedReference: string | undefined;
       if (data.paymentType === "mixto") {
-        paymentMethod = `Mixto (Efectivo: $${data.cashAmount?.toFixed(2) || 0}, Tarjeta: $${data.cardAmount?.toFixed(2) || 0})`;
+        // Formato: "Mixto (Efectivo: $X, Tarjeta: $Y, Transferencia: $Z, Monedero: $W)"
+        // Solo se incluyen los métodos con monto (efectivo = solo productos).
+        const parts = data.mixedParts ?? {
+          cash: data.cashAmount || 0,
+          card: data.cardAmount || 0,
+          transfer: 0,
+          wallet: 0,
+        };
+        paymentMethod = buildMixedPaymentMethod(parts);
+        mixedReference = buildMixedReference(data.mixedReferences);
       } else if (data.paymentType === "regalo") {
         paymentMethod = "Regalo";
+      } else if (data.paymentType === "transferencia") {
+        paymentMethod = PAYMENT_METHOD_TRANSFER;
+      } else if (data.paymentType === "monedero") {
+        paymentMethod = PAYMENT_METHOD_WALLET;
       }
 
       // IMPORTANTE: El total de la venta es solo el subtotal de productos
@@ -1152,7 +1125,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         clientName: client,
         createdBy: selectedCashier?.name || undefined, // Cajero que registró la venta
         amountReceived: data.amountReceived, // Monto recibido (efectivo)
-        paymentReference: data.paymentReference || undefined, // Folio/ref comprobante (tarjeta)
+        paymentReference: mixedReference || data.paymentReference || undefined, // Folio/ref (por método en mixto)
         details,
         branch,
         cashRegister,
@@ -1325,22 +1298,21 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         </p>
       `;
 
-      if (data.paymentType === "mixto" && data.cashAmount && data.cardAmount) {
+      if (data.paymentType === "mixto" && data.mixedParts) {
+        const mxn = (n: number) => n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+        const rows = [
+          ["💵 Efectivo", data.mixedParts.cash],
+          ["💳 Tarjeta", data.mixedParts.card],
+          ["🏦 Transferencia", data.mixedParts.transfer],
+          ["👛 Monedero", data.mixedParts.wallet],
+        ] as Array<[string, number]>;
         successHtml += `
           <div style="margin-top: 15px; padding: 12px; background: #f3f4f6; border-radius: 8px;">
             <p style="margin: 0 0 8px 0; font-weight: 600; font-size: 0.9rem;">Desglose de pago:</p>
-            <p style="margin: 4px 0; font-size: 0.9rem;">
-              💵 Efectivo: <strong style="color: #059669;">${data.cashAmount.toLocaleString("es-MX", {
-                style: "currency",
-                currency: "MXN",
-              })}</strong>
-            </p>
-            <p style="margin: 4px 0; font-size: 0.9rem;">
-              💳 Tarjeta: <strong style="color: #3b82f6;">${data.cardAmount.toLocaleString("es-MX", {
-                style: "currency",
-                currency: "MXN",
-              })}</strong>
-            </p>
+            ${rows
+              .filter(([, amount]) => amount > 0)
+              .map(([label, amount]) => `<p style="margin: 4px 0; font-size: 0.9rem;">${label}: <strong>${mxn(amount)}</strong></p>`)
+              .join("")}
           </div>
         `;
       }
@@ -1922,6 +1894,15 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
             >
               {activeShift ? "🔴 Cerrar Turno" : "🟢 Abrir Turno"}
             </button>
+            {openShiftsCount > 1 && (
+              <button
+                className="stb-btn stb-btn--warn"
+                onClick={() => setShowShiftModal(true)}
+                title="Hay más de un turno abierto en esta caja. Toca para revisarlos."
+              >
+                ⚠️ {openShiftsCount} turnos abiertos
+              </button>
+            )}
           </div>
 
           {/* Grupo 2: Herramientas de venta (verificar precio + promociones) */}
@@ -1995,7 +1976,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                       e.preventDefault();
                       const button = e.currentTarget;
                       button.blur();
-                      handleAddCommonProduct();
+                      setShowOpenPriceModal(true);
                     }}
                     onMouseDown={(e) => {
                       e.preventDefault();
@@ -2050,6 +2031,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                     ))}
                   </div>
                 )}
+                <FrequentProductsCarousel onSelectProduct={handleAdd} />
               </>
             ) : (
               <QuickAddCalculator
@@ -2395,6 +2377,8 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
             total={total}
             client={selectedClient}
             containersDepositInfo={containersDepositInfo}
+            onRequestClient={() => setShowClientModal(true)}
+            suspended={showClientModal}
             onClose={() => {
               setShowModal(false);
               setContainersDepositInfo(null); // Limpiar información de depósitos
@@ -2422,6 +2406,21 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
           />
         )}
 
+        {showOpenPriceModal && (
+          <OpenPriceProductsModal
+            onClose={() => {
+              setShowOpenPriceModal(false);
+              // Solo enfocar la búsqueda si no se abrió el modal de precio (SweetAlert2).
+              setTimeout(() => {
+                const swalContainer = document.querySelector('.swal2-container');
+                if (!swalContainer) {
+                  inputRef.current?.focus();
+                }
+              }, 100);
+            }}
+            onSelectProduct={handleAdd}
+          />
+        )}
         {showCategoryModal && (
           <CategoryProductModal
             onClose={() => {
@@ -2446,6 +2445,7 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
             onClose={() => {
               setShowShiftModal(false);
               checkActiveShift();
+              checkOpenShiftsCount();
               // Enfocar el input de búsqueda después de cerrar el modal
               setTimeout(() => {
                 inputRef.current?.focus();
@@ -2559,9 +2559,12 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
               setShowClientModal(false);
               // Si cerró sin elegir cliente, cancelar el flujo de dejar importe.
               pendingContainerCheckout.current = false;
-              setTimeout(() => {
-                inputRef.current?.focus();
-              }, 100);
+              // Con el cobro abierto (p. ej. Regalo), el foco se queda en el cobro.
+              if (!showModal) {
+                setTimeout(() => {
+                  inputRef.current?.focus();
+                }, 100);
+              }
             }}
             onSelect={async (clientName, clientObj) => {
               // Capturar la bandera ANTES de cualquier await / onClose, porque
@@ -2605,9 +2608,11 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
                 return;
               }
 
-              setTimeout(() => {
-                inputRef.current?.focus();
-              }, 100);
+              if (!showModal) {
+                setTimeout(() => {
+                  inputRef.current?.focus();
+                }, 100);
+              }
             }}
           />
         )}

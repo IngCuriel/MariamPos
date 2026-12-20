@@ -1,0 +1,135 @@
+/* Estado de sincronización de un producto (pestaña Avanzado). Prefijo: pss- */
+
+.pss {
+  --pss-accent: #94a3b8;
+  --pss-bg: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid var(--pss-accent);
+  border-radius: 12px;
+  background: var(--pss-bg);
+}
+
+.pss--synced {
+  --pss-accent: #059669;
+  --pss-bg: #ecfdf5;
+}
+
+.pss--pending {
+  --pss-accent: #d97706;
+  --pss-bg: #fffbeb;
+}
+
+.pss-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.pss-icon {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.pss-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pss-label {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.pss-title {
+  font-size: 1.05rem;
+  color: #0f172a;
+}
+
+.pss--synced .pss-title {
+  color: #047857;
+}
+
+.pss--pending .pss-title {
+  color: #b45309;
+}
+
+.pss-detail {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: #475569;
+}
+
+.pss-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.pss-refresh:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.pss-refresh:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+.pss-refresh:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.pss-spin {
+  animation: pss-spin 0.8s linear infinite;
+}
+
+@keyframes pss-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pss-note {
+  flex-basis: 100%;
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.pss-note--error {
+  color: #b91c1c;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pss-spin {
+    animation: none;
+  }
+}

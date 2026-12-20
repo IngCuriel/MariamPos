@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getAllOpenShifts, closeShift } from '../api/cashRegister';
 import type { CashRegisterShift } from '../types';
 import Swal from 'sweetalert2';
+import '../styles/components/shiftReminder.css';
 
 // Los tipos de electronAPI están definidos en types/index.ts
 
@@ -80,160 +81,62 @@ export const useShiftReminder = (options?: UseShiftReminderOptions) => {
       }
     };
 
+    const escapeHtml = (value: unknown): string =>
+      String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
     const shiftsList = shifts
-      .map(shift => {
-        const openDate = formatDate(shift.startTime);
-        return `
-          <div style="
-            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-            border-left: 4px solid #667eea;
-            padding: 12px 16px;
-            margin-bottom: 10px;
-            border-radius: 8px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
-          ">
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 6px;">
-              <span style="font-size: 20px;">🏪</span>
-              <strong style="font-size: 16px; color: #1e293b;">${shift.branch || 'Sin Sucursal'}</strong>
+      .map(shift => `
+        <div class="sr-shift">
+          <div class="sr-shift-top">
+            <div class="sr-shift-place">
+              🏪 ${escapeHtml(shift.branch || 'Sin sucursal')} <span>· ${escapeHtml(shift.cashRegister)}</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px;">
-              <span style="font-size: 18px;">💰</span>
-              <span style="font-size: 15px; color: #475569;">${shift.cashRegister}</span>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 16px;">🔢</span>
-              <span style="font-size: 14px; color: #64748b;">Turno #${shift.shiftNumber}</span>
-              <span style="font-size: 14px; color: #94a3b8; margin-left: auto;">${openDate}</span>
-            </div>
+            <div class="sr-shift-date">${escapeHtml(formatDate(shift.startTime))}</div>
           </div>
-        `;
-      })
+          <div class="sr-shift-number" title="${escapeHtml(shift.shiftNumber)}">Turno #${escapeHtml(shift.shiftNumber)}</div>
+        </div>
+      `)
       .join('');
 
+    const plural = shifts.length > 1;
+
     Swal.fire({
-      icon: 'warning',
-      title: '<div style="font-size: 28px; margin-bottom: 8px;">⚠️ Turno Abierto</div>',
       html: `
-        <div style="
-          max-height: 300px;
-          overflow-y: auto;
-          margin-bottom: 24px;
-          padding-right: 8px;
-        ">
-          ${shiftsList}
-        </div>
-        <div style="
-          background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
-          border: 3px solid #991b1b;
-          padding: 20px 24px;
-          border-radius: 12px;
-          margin-top: 24px;
-          box-shadow: 0 8px 16px rgba(220, 38, 38, 0.3);
-          animation: pulse 2s infinite;
-        ">
-          <div style="display: flex; align-items: start; gap: 16px;">
-            <div style="
-              background: rgba(255, 255, 255, 0.2);
-              border-radius: 50%;
-              width: 48px;
-              height: 48px;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              flex-shrink: 0;
-            ">
-              <span style="font-size: 28px;">⏰</span>
-            </div>
-            <div style="flex: 1;">
-              <div style="
-                display: flex;
-                align-items: center;
-                gap: 8px;
-                margin-bottom: 8px;
-              ">
-                <strong style="
-                  color: #ffffff;
-                  font-size: 20px;
-                  font-weight: 700;
-                  text-transform: uppercase;
-                  letter-spacing: 0.5px;
-                ">⚠️ Importante</strong>
-              </div>
-              <p style="
-                color: #ffffff;
-                margin: 0 0 16px 0;
-                font-size: 16px;
-                font-weight: 500;
-                line-height: 1.5;
-                text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-              ">
-                Recuerda cerrar este turno al final del día para mantener los registros correctos.
-              </p>
-              ${onGoToSales ? `
-                <button 
-                  id="go-to-sales-button"
-                  style="
-                    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
-                    color: #dc2626;
-                    border: 2px solid #ffffff;
-                    padding: 12px 24px;
-                    border-radius: 10px;
-                    font-size: 16px;
-                    font-weight: 700;
-                    cursor: pointer;
-                    width: 100%;
-                    transition: all 0.2s ease;
-                    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 8px;
-                    min-height: 48px;
-                  "
-                  onmouseover="this.style.transform='translateY(-2px)'; this.style.boxShadow='0 6px 12px rgba(0, 0, 0, 0.3)';"
-                  onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 4px 8px rgba(0, 0, 0, 0.2)';"
-                >
-                  <span style="font-size: 20px;">💰</span>
-                  Ir al Módulo de Ventas
-                </button>
-              ` : ''}
-            </div>
+        <div class="sr-header">
+          <span class="sr-header-icon" aria-hidden="true">⚠️</span>
+          <div>
+            <h2 class="sr-title">${plural ? 'Turnos abiertos' : 'Turno abierto'}</h2>
+            <p class="sr-subtitle">${plural ? 'Estos turnos siguen abiertos.' : 'Este turno sigue abierto.'}</p>
           </div>
         </div>
-        <style>
-          @keyframes pulse {
-            0%, 100% {
-              box-shadow: 0 8px 16px rgba(220, 38, 38, 0.3);
-            }
-            50% {
-              box-shadow: 0 8px 24px rgba(220, 38, 38, 0.5);
-            }
-          }
-        </style>
+        <div class="sr-list">${shiftsList}</div>
+        <div class="sr-note">
+          <span class="sr-note-icon" aria-hidden="true">⏰</span>
+          <span><strong>Importante:</strong> recuerda cerrar ${plural ? 'estos turnos' : 'este turno'} al final del día para mantener los registros correctos.</span>
+        </div>
       `,
-      confirmButtonText: '<span style="font-size: 16px; padding: 8px 24px;">✓ Entendido</span>',
-      confirmButtonColor: '#667eea',
-      buttonsStyling: true,
+      showConfirmButton: true,
+      confirmButtonText: onGoToSales ? '💰 Ir a Ventas' : 'Entendido',
+      showCancelButton: !!onGoToSales,
+      cancelButtonText: 'Entendido',
+      reverseButtons: true,
+      buttonsStyling: false,
       customClass: {
-        confirmButton: 'swal2-confirm-touch',
-        popup: 'swal2-popup-touch',
+        popup: 'sr-popup',
+        confirmButton: 'sr-btn-primary swal2-confirm',
+        cancelButton: 'sr-btn-ghost swal2-cancel',
       },
       allowOutsideClick: false,
-      width: '600px',
-      didOpen: () => {
-        // Agregar event listener al botón de ventas
-        if (onGoToSales) {
-          const salesButton = document.querySelector('#go-to-sales-button');
-          if (salesButton) {
-            salesButton.addEventListener('click', () => {
-              Swal.close();
-              setTimeout(() => {
-                onGoToSales();
-              }, 300);
-            });
-          }
-        }
-      },
+    }).then((result) => {
+      if (result.isConfirmed && onGoToSales) {
+        setTimeout(() => {
+          onGoToSales();
+        }, 200);
+      }
     });
   };
 

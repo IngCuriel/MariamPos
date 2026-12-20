@@ -10,6 +10,7 @@ import type {
 } from "../../types/index";
 import ReasonPicker, { type ReasonSelection } from "./ReasonPicker";
 import "../../styles/pages/sales/paymentModal.css";
+import { isNonCashPayment } from "../../utils/paymentMethods";
 
 interface ReturnSaleModalProps {
   // Venta sobre la que se registra la devolución (incluye sus detalles).
@@ -46,9 +47,11 @@ const ReturnSaleModal: React.FC<ReturnSaleModalProps> = ({
   });
   // Cómo se devuelve el dinero al cliente: "efectivo" (sale de la caja),
   // "transferencia" (por fuera) o "none" (no se devuelve).
+  // Ventas cobradas sin efectivo: no se devuelve dinero (cambio de mercancía).
+  const noMoneyRefund = isNonCashPayment(sale.paymentMethod, sale.total);
   const [refundMethod, setRefundMethod] = useState<
     "efectivo" | "transferencia" | "none"
-  >("efectivo");
+  >(noMoneyRefund ? "none" : "efectivo");
   // Destino del inventario: "estandar" (regresa a stock) o "merma".
   const [inventoryDestination, setInventoryDestination] = useState<
     "estandar" | "merma"
@@ -431,11 +434,18 @@ const ReturnSaleModal: React.FC<ReturnSaleModalProps> = ({
                   ¿Cómo se devuelve el dinero?
                 </label>
                 <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
-                  {[
-                    { key: "efectivo", label: "💵 Efectivo", hint: "Sale efectivo de la caja (requiere turno abierto)." },
-                    { key: "transferencia", label: "🏦 Transferencia", hint: "Se devuelve por fuera; no afecta la caja." },
-                    { key: "none", label: "🚫 No se devuelve", hint: "No se entrega dinero al cliente." },
-                  ].map((opt) => {
+                  {(noMoneyRefund
+                    ? [{
+                    key: "none",
+                    label: "🚫 Sin devolución (cambio de mercancía)",
+                    hint: "La venta no se cobró en efectivo: no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.",
+                  }]
+                    : [
+                        { key: "efectivo", label: "💵 Efectivo", hint: "Sale efectivo de la caja (requiere turno abierto)." },
+                        { key: "transferencia", label: "🏦 Transferencia", hint: "Se devuelve por fuera; no afecta la caja." },
+                        { key: "none", label: "🚫 No se devuelve", hint: "No se entrega dinero al cliente." },
+                      ]
+                  ).map((opt) => {
                     const active = refundMethod === opt.key;
                     return (
                       <label

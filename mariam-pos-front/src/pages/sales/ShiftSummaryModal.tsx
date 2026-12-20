@@ -41,10 +41,16 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
     paymentsCount: 0,
   };
 
+  // Efectivo que entró por ventas que luego se cancelaron. Se suma al esperado
+  // porque ese dinero sí entró a la caja; si se devolvió en efectivo, la salida
+  // ("Venta #X cancelada") aparece en "Salidas de efectivo" y lo compensa.
+  const cancelledCash = totals.cancelledSalesCash ?? 0;
+
   const expectedCash =
     shift.expectedCash ??
     shift.initialCash +
       totals.totalCash +
+      cancelledCash +
       mov.neto +
       cred.totalCreditPaymentsCash -
       cred.totalCreditsGenerated;
@@ -52,6 +58,8 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
   const sortedSales = (sales ?? [])
     .slice()
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const isCancelled = (status?: string) => status === "Cancelada";
+  const cancelledCount = sortedSales.filter((s) => isCancelled(s.status)).length;
 
   // Listas de detalle para el turno
   const movementsList = (cashMovements ?? [])
@@ -112,6 +120,17 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
                   <span>(+) Ventas en efectivo</span>
                   <span className="shs-paid">{mxn(totals.totalCash)}</span>
                 </div>
+                {cancelledCash > 0 && (
+                  <div className="shs-row shs-row--cancelled">
+                    <span>
+                      (+) Efectivo de ventas canceladas
+                      <span className="shs-row-note">
+                        Entró a la caja; si se devolvió, se resta en "Salidas de efectivo".
+                      </span>
+                    </span>
+                    <span className="shs-paid">{mxn(cancelledCash)}</span>
+                  </div>
+                )}
                 {cred.totalCreditsGenerated > 0 && (
                   <div className="shs-row">
                     <span>(−) Fiado del día (créditos generados)</span>
@@ -161,6 +180,31 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
                 <span className="shs-stat-label">Ticket promedio</span>
                 <span className="shs-stat-value">{mxn(statistics.averageTicket)}</span>
               </div>
+            </div>
+            {/* Cobros por método (informativo; solo el efectivo cuenta para la caja). */}
+            <div className="shs-rows">
+              <div className="shs-row">
+                <span>💵 Efectivo</span>
+                <span className="shs-paid">{mxn(totals.totalCash)}</span>
+              </div>
+              <div className="shs-row">
+                <span>💳 Tarjeta</span>
+                <span>{mxn(totals.totalCard)}</span>
+              </div>
+              <div className="shs-row">
+                <span>🏦 Transferencia</span>
+                <span>{mxn(totals.totalTransfer)}</span>
+              </div>
+              <div className="shs-row">
+                <span>👛 Monedero electrónico</span>
+                <span>{mxn(totals.totalWallet ?? 0)}</span>
+              </div>
+              {totals.totalOther > 0 && (
+                <div className="shs-row">
+                  <span>🎁 Regalo / otros</span>
+                  <span>{mxn(totals.totalOther)}</span>
+                </div>
+              )}
             </div>
           </section>
 
@@ -320,6 +364,11 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
               <div className="shs-section-head">
                 <h3 className="shs-section-title">
                   Folios del turno ({sortedSales.length})
+                  {cancelledCount > 0 && (
+                    <span className="shs-cancelled-count">
+                      {cancelledCount} {cancelledCount === 1 ? "cancelada" : "canceladas"}
+                    </span>
+                  )}
                 </h3>
                 <button
                   type="button"
@@ -343,8 +392,11 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
                     </thead>
                     <tbody>
                       {sortedSales.map((s) => (
-                        <tr key={s.id}>
-                          <td className="shs-td-folio">{s.folio ?? s.id}</td>
+                        <tr key={s.id} className={isCancelled(s.status) ? "shs-tr-cancelled" : undefined}>
+                          <td className="shs-td-folio">
+                            {s.folio ?? s.id}
+                            {isCancelled(s.status) && <span className="shs-badge-cancelled">Cancelada</span>}
+                          </td>
                           <td>{dateTime(s.createdAt)}</td>
                           <td className="shs-td-client">{s.clientName || "Cliente General"}</td>
                           <td className="shs-td-method">{s.paymentMethod || "—"}</td>
@@ -354,7 +406,9 @@ const ShiftSummaryModal: React.FC<ShiftSummaryModalProps> = ({ isOpen, summary, 
                     </tbody>
                     <tfoot>
                       <tr>
-                        <td colSpan={4} className="shs-th-right">Total general</td>
+                        <td colSpan={4} className="shs-th-right">
+                          Total general{cancelledCount > 0 ? " (sin canceladas)" : ""}
+                        </td>
                         <td className="shs-th-right shs-td-total">{mxn(statistics.totalAmount)}</td>
                       </tr>
                     </tfoot>

@@ -1,6 +1,8 @@
 //import axiosClient from "./axiosClient";
+import axios from "axios";
 import {getAxiosClient} from "./axiosClient";
 import type { Product } from "../types/index";
+import { OPEN_PRICE_SALE_TYPE } from "../utils/openPrice";
 
 export interface PagedProducts {
   data: Product[];
@@ -67,11 +69,44 @@ export const getProductsFilters = async (search:string, forSales: boolean = fals
   return data;
 };
 
+// Todos los productos ACTIVOS de precio abierto (hasta 200), ordenados por nombre.
+// Usa la misma regla de "activo" que la búsqueda de ventas (forSales=true).
+export const getOpenPriceProducts = async (): Promise<Product[]> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<Product[]>("/products/filters", {
+    params: { search: "", forSales: "true", saleType: OPEN_PRICE_SALE_TYPE },
+  });
+  return data;
+};
+
+// Productos activos marcados como "frecuentes" (hasta 200), ordenados por nombre.
+export const getFrequentProducts = async (): Promise<Product[]> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<Product[]>("/products/filters", {
+    params: { search: "", forSales: "true", frequent: "true" },
+  });
+  return data;
+};
+
 export const getProductsByCategoryId = async (categoryId:string, forSales: boolean = false): Promise<Product[]> => {
   const clientAxios = await getAxiosClient();
   const forSalesParam = forSales ? '?forSales=true' : '';
   const { data } = await clientAxios.get<Product[]>(`/products/category/${categoryId}${forSalesParam}`);
   return data;
+};
+
+// Producto por código (SKU / código de barras). Devuelve null si no existe (404).
+export const getProductByCode = async (code: string): Promise<Product | null> => {
+  const clientAxios = await getAxiosClient();
+  try {
+    const { data } = await clientAxios.get<Product>(
+      `/products/code/${encodeURIComponent(code)}`
+    );
+    return data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+    throw error;
+  }
 };
 
 export const createProduct = async (product: Omit<Product, "id">): Promise<Product> => {

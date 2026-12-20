@@ -846,28 +846,6 @@
   }
 }
 
-/* Botón discreto de Corte general en el footer */
-.corte-general-trigger {
-  min-height: 44px;
-  padding: 8px 16px;
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: #334155;
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s, border-color 0.15s;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.corte-general-trigger:hover {
-  background: #f1f5f9;
-  border-color: #94a3b8;
-}
-
 /* Etiquetas por tipo de venta en la tabla de folios */
 .folio-cell {
   display: flex;
@@ -900,4 +878,33 @@
   color: #047857;
   background: #ecfdf5;
   border: 1px solid #a7f3d0;
+}
+
+/* New payment methods (transfer / e-wallet) */
+.summary-item.transferencia {
+  border-color: #0891b2;
+  background: linear-gradient(135deg, #cffafe 0%, #ecfeff 100%);
+}
+
+.summary-item.transferencia .summary-amount {
+  color: #0e7490;
+}
+
+.summary-item.monedero {
+  border-color: #7c3aed;
+  background: linear-gradient(135deg, #ede9fe 0%, #f5f3ff 100%);
+}
+
+.summary-item.monedero .summary-amount {
+  color: #6d28d9;
+}
+
+.method-badge.transferencia {
+  background: #cffafe;
+  color: #155e75;
+}
+
+.method-badge.monedero {
+  background: #ede9fe;
+  color: #5b21b6;
 }

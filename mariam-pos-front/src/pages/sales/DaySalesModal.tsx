@@ -13,8 +13,8 @@ import "react-datepicker/dist/react-datepicker.css";
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
 import Ticket from "./Ticket";
-import CorteGeneralModal from "./CorteGeneralModal";
 import Swal from "sweetalert2";
+import { paymentBreakdown } from "../../utils/paymentMethods";
 
 registerLocale("es", es); // ✅ registra el idioma español
 
@@ -35,7 +35,6 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
     return localStorage.getItem('caja') || 'all';
   });
   const [availableCashRegisters, setAvailableCashRegisters] = useState<string[]>([]);
-  const [showCorte, setShowCorte] = useState(false);
 
   const loadCashRegisters = async (startDate: string, endDate: string) => {
     try {
@@ -81,57 +80,32 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
        setIsOpen(true)
   };
   
-  // Calcular resumen separando Efectivo, Tarjeta y Regalo
-  const resumen = sales.reduce(
-    (acc, sale) => {
-      const metodo = sale.paymentMethod?.toLowerCase() || "desconocido";
-      const total = sale.total || 0;
-
-      // Suma total general
-      acc.totalGeneral += total;
-
-      // Detectar método de pago
-      if (metodo.includes("regalo")) {
-        // Regalo tiene prioridad
-        acc.totalRegalo += total;
-      } else if (metodo.includes("mixto")) {
-        // Para pagos mixtos, extraer efectivo y tarjeta del string
-        // Formato: "Mixto (Efectivo: $X.XX, Tarjeta: $Y.YY)"
-        const efectivoMatch = metodo.match(/efectivo:\s*\$?([\d,]+\.?\d*)/i);
-        const tarjetaMatch = metodo.match(/tarjeta:\s*\$?([\d,]+\.?\d*)/i);
-        
-        if (efectivoMatch && efectivoMatch[1]) {
-          const efectivoAmount = parseFloat(efectivoMatch[1].replace(/,/g, '')) || 0;
-          if (!isNaN(efectivoAmount)) {
-            acc.totalEfectivo += efectivoAmount;
-          }
-        }
-        
-        if (tarjetaMatch && tarjetaMatch[1]) {
-          const tarjetaAmount = parseFloat(tarjetaMatch[1].replace(/,/g, '')) || 0;
-          if (!isNaN(tarjetaAmount)) {
-            acc.totalTarjeta += tarjetaAmount;
-          }
-        }
-      } else if (metodo.includes("efectivo") && !metodo.includes("mixto")) {
-        acc.totalEfectivo += total;
-      } else if (metodo.includes("tarjeta") && !metodo.includes("mixto")) {
-        acc.totalTarjeta += total;
-      } else {
-        // Otros métodos de pago
-        acc.totalOtros += total;
+  // Resumen por método de pago (los mixtos se reparten entre sus partes).
+  // Las ventas canceladas se siguen listando, pero no suman en los totales.
+  const resumen = sales
+    .filter((sale) => sale.status !== "Cancelada")
+    .reduce(
+      (acc, sale) => {
+        const b = paymentBreakdown(sale.paymentMethod, sale.total);
+        acc.totalGeneral += sale.total || 0;
+        acc.totalEfectivo += b.cash;
+        acc.totalTarjeta += b.card;
+        acc.totalTransferencia += b.transfer;
+        acc.totalMonedero += b.wallet;
+        acc.totalRegalo += b.gift;
+        acc.totalOtros += b.other;
+        return acc;
+      },
+      {
+        totalEfectivo: 0,
+        totalTarjeta: 0,
+        totalTransferencia: 0,
+        totalMonedero: 0,
+        totalRegalo: 0,
+        totalOtros: 0,
+        totalGeneral: 0,
       }
-
-      return acc;
-    },
-    {
-      totalEfectivo: 0,
-      totalTarjeta: 0,
-      totalRegalo: 0,
-      totalOtros: 0,
-      totalGeneral: 0,
-    }
-  );
+    );
 
   // Calcular resumen de créditos y abonos
   const resumenCreditos = {
@@ -228,6 +202,8 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
     if (!method) return "otros";
     const metodo = method.toLowerCase();
     if (metodo.includes("regalo")) return "regalo";
+    if (metodo.includes("monedero")) return "monedero";
+    if (metodo.includes("transfer") && !metodo.includes("mixto")) return "transferencia";
     if (metodo.includes("efectivo") && !metodo.includes("mixto")) return "efectivo";
     if (metodo.includes("tarjeta") && !metodo.includes("mixto")) return "tarjeta";
     if (metodo.includes("mixto")) return "mixto";
@@ -239,6 +215,9 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
     if (!method) return "📋";
     const metodo = method.toLowerCase();
     if (metodo.includes("regalo")) return "🎁";
+    if (metodo.includes("monedero")) return "👛";
+    if (metodo.includes("mixto") && metodo.includes("transferencia")) return "💵🏦";
+    if (metodo.includes("transfer")) return "🏦";
     if (metodo.includes("efectivo") && !metodo.includes("mixto")) return "💵";
     if (metodo.includes("tarjeta") && !metodo.includes("mixto")) return "💳";
     if (metodo.includes("mixto")) return "💵💳";
@@ -250,6 +229,8 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
     if (!method) return "Desconocido";
     const metodo = method.toLowerCase();
     if (metodo.includes("regalo")) return "Regalo";
+    if (metodo.includes("monedero")) return "Monedero";
+    if (metodo.includes("transfer") && !metodo.includes("mixto")) return "Transferencia";
     if (metodo.includes("efectivo") && !metodo.includes("mixto")) return "Efectivo";
     if (metodo.includes("tarjeta") && !metodo.includes("mixto")) return "Tarjeta";
     if (metodo.includes("mixto")) return "Mixto";
@@ -673,6 +654,30 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
                       })}
                     </span>
                   </div>
+                  {resumen.totalTransferencia > 0 && (
+                    <div className="summary-item transferencia">
+                      <span className="summary-icon">🏦</span>
+                      <span className="summary-label">Transferencia:</span>
+                      <span className="summary-amount">
+                        {resumen.totalTransferencia.toLocaleString("es-MX", {
+                          style: "currency",
+                          currency: "MXN",
+                        })}
+                      </span>
+                    </div>
+                  )}
+                  {resumen.totalMonedero > 0 && (
+                    <div className="summary-item monedero">
+                      <span className="summary-icon">👛</span>
+                      <span className="summary-label">Monedero:</span>
+                      <span className="summary-amount">
+                        {resumen.totalMonedero.toLocaleString("es-MX", {
+                          style: "currency",
+                          currency: "MXN",
+                        })}
+                      </span>
+                    </div>
+                  )}
                   <div className="summary-item regalo">
                     <span className="summary-label">Regalo:</span>
                     <span className="summary-amount">
@@ -941,14 +946,6 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
                 >
                   📧 Enviar por Email
                 </button>*/}
-                 <button
-                type="button"
-                className="corte-general-trigger"
-                onClick={() => setShowCorte(true)}
-                title="Ver corte general del día"
-              >
-                📊 Corte general
-              </button>
                 <button
                   className="btn touch-btn whatsapp-btn"
                   onClick={handleSendWhatsApp}
@@ -967,17 +964,6 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
                 </button>
               </div>
             </div>
-
-            <CorteGeneralModal
-              isOpen={showCorte}
-              onClose={() => setShowCorte(false)}
-              fecha={dateToday.toLocaleDateString("es-MX", { year: "numeric", month: "long", day: "numeric" })}
-              caja={selectedCashRegister}
-              salesCount={sales.length}
-              resumen={resumen}
-              resumenCreditos={resumenCreditos}
-              resumenMovimientos={resumenMovimientos}
-            />
           </div>
         </div>
       )}

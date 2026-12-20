@@ -43,14 +43,14 @@
 /* ===== RESUMEN DE TOTALES (chips compactos) ===== */
 .shift-history-page .totals-summary {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
+  flex-wrap: nowrap; /* todas las tarjetas en una sola línea */
+  gap: 0.4rem;
   margin: 0;
 }
 
 .shift-history-page .total-item {
-  flex: 1 1 auto;
-  min-width: 110px;
+  flex: 1 1 0;
+  min-width: 0;
   background: #f9fafb;
   border: 1px solid #e5e7eb;
   padding: 0.4rem 0.6rem;
@@ -66,11 +66,25 @@
   color: #6b7280;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .shift-history-page .total-value {
-  font-size: 0.95rem;
+  font-size: 0.92rem;
   font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.shift-history-page .total-value.transfer {
+  color: #0e7490;
+}
+
+.shift-history-page .total-value.wallet {
+  color: #6d28d9;
 }
 
 .shift-history-page .total-value.cash {

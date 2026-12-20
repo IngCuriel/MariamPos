@@ -46,37 +46,38 @@
 }
 
 /* ===== HEADER ===== */
+/* Encabezado limpio: blanco con texto oscuro y línea gris sutil (tokens de modal). */
 .category-product-modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1.25rem; /* header más bajo */
-  border-bottom: 2px solid #f1f5f9;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
+  border-bottom: 1px solid var(--modal-header-border, #e5e7eb);
+  background: var(--modal-header-bg, #ffffff);
+  color: var(--modal-header-fg, #0f172a);
 }
 
 .category-product-modal-back-btn {
-  background: rgba(255, 255, 255, 0.2);
+  background: var(--modal-header-close-bg, #f1f5f9);
   border: none;
   border-radius: 12px;
   padding: 8px;
   cursor: pointer;
-  color: white;
+  color: var(--modal-header-close-fg, #64748b);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.2s ease;
-  backdrop-filter: blur(10px);
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .category-product-modal-back-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.1);
+  background: var(--modal-header-close-bg-hover, #e2e8f0);
+  color: var(--modal-header-fg, #0f172a);
 }
 
-.category-product-modal-back-btn:active {
-  transform: scale(0.95);
+.category-product-modal-back-btn:focus-visible {
+  outline: 2px solid #667eea;
+  outline-offset: 2px;
 }
 
 .category-product-modal-title {
@@ -85,6 +86,7 @@
   margin: 0;
   text-align: center;
   flex: 1;
+  color: var(--modal-header-fg, #0f172a);
 }
 
 /* ===== CONTENT ===== */

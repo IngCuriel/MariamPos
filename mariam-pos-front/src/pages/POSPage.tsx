@@ -6,6 +6,8 @@ import OnlineStoreModal from '../components/OnlineStoreModal';
 import RechargesModal from '../components/RechargesModal';
 import AccountsReceivableModal from '../components/AccountsReceivableModal';
 import RecoverContainersModal from '../components/RecoverContainersModal';
+import SalesByClientModal from '../components/SalesByClientModal';
+import SalesByProductModal from '../components/SalesByProductModal';
 import OnlineStoreConfigModal from './sales/OnlineStoreConfigModal';
 import type { POSPageConfig, POSModuleConfig } from '../types/posConfig';
 import { loadPOSConfig, savePOSConfig } from '../utils/posConfig';
@@ -66,6 +68,8 @@ const POSPage: React.FC<POSPageProps> = ({
   const [showRechargesModal, setShowRechargesModal] = useState(false);
   const [showReceivablesModal, setShowReceivablesModal] = useState(false);
   const [showRecoverContainersModal, setShowRecoverContainersModal] = useState(false);
+  const [showSalesByClientModal, setShowSalesByClientModal] = useState(false);
+  const [showSalesByProductModal, setShowSalesByProductModal] = useState(false);
   const [showOnlineStoreConfig, setShowOnlineStoreConfig] = useState(false);
 
   // Mapeo de funciones onClick
@@ -96,6 +100,8 @@ const POSPage: React.FC<POSPageProps> = ({
     onRechargesClick: () => setShowRechargesModal(true),
     onReceivablesClick: () => setShowReceivablesModal(true),
     onRecoverContainersClick: () => setShowRecoverContainersModal(true),
+    onSalesByClientClick: () => setShowSalesByClientModal(true),
+    onSalesByProductClick: () => setShowSalesByProductModal(true),
   }), [
     onSalesClick,
     onProductsClick,
@@ -254,6 +260,16 @@ const POSPage: React.FC<POSPageProps> = ({
       <RecoverContainersModal
         isOpen={showRecoverContainersModal}
         onClose={() => setShowRecoverContainersModal(false)}
+      />
+
+      <SalesByClientModal
+        isOpen={showSalesByClientModal}
+        onClose={() => setShowSalesByClientModal(false)}
+      />
+
+      <SalesByProductModal
+        isOpen={showSalesByProductModal}
+        onClose={() => setShowSalesByProductModal(false)}
       />
 
       <OnlineStoreConfigModal

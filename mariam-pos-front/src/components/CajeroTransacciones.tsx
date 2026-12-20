@@ -13,6 +13,7 @@ import {
   type ConfigBranch,
 } from '../api/cashierTransactions';
 import { useCashier } from '../contexts/CashierContext';
+import { getConfiguredBranchName } from '../api/axiosClient';
 import { getBusinessTodayYYYYMMDD } from '../utils/businessDate';
 import '../styles/components/cajeroTransacciones.css';
 
@@ -114,6 +115,38 @@ function notifyError(error: unknown, fallback: string): void {
   void Swal.fire('Error', getErrorMessage(error, fallback), 'error');
 }
 
+/** Minúsculas, sin acentos ni espacios repetidos: "Sucursal  Étla" ≈ "sucursal etla". */
+function normalizeBranchName(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Sucursal por defecto del formulario: la del POS ("sucursal" de config.json),
+ * buscada por nombre entre las sucursales de la tienda online. Si el POS no
+ * está en la lista pero solo hay una sucursal, se usa esa.
+ */
+function resolveDefaultBranchId(branches: ConfigBranch[], posBranchName: string): string {
+  const posBranch = normalizeBranchName(posBranchName);
+  if (posBranch) {
+    const match = branches.find((b) => normalizeBranchName(b.name) === posBranch);
+    if (match) return String(match.id);
+    if (branches.length > 0) {
+      console.warn(
+        `[CajeroTransacciones] La sucursal del POS "${posBranchName}" no coincide con ninguna sucursal de la tienda:`,
+        branches.map((b) => b.name),
+      );
+    }
+    // Se muestra el nombre de config.json: no asignar en silencio otra sucursal.
+    return "";
+  }
+  return branches.length === 1 ? String(branches[0].id) : "";
+}
+
 export default function CajeroTransacciones() {
   const { selectedCashier } = useCashier();
 
@@ -125,6 +158,7 @@ export default function CajeroTransacciones() {
 
   const [branches, setBranches] = useState<ConfigBranch[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(true);
+  const [posBranchName, setPosBranchName] = useState('');
 
   const [transactions, setTransactions] = useState<CashierTransaction[]>([]);
   const [totals, setTotals] = useState<CashierTransactionTotals>(EMPTY_TOTALS);
@@ -162,6 +196,16 @@ export default function CajeroTransacciones() {
   useEffect(() => {
     void loadBranches();
   }, [loadBranches]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getConfiguredBranchName().then((name) => {
+      if (!cancelled) setPosBranchName(name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const loadTransactions = useCallback(async () => {
     if (dateFrom > dateTo) {
@@ -224,8 +268,8 @@ export default function CajeroTransacciones() {
   );
 
   const defaultFormBranchId = useMemo(
-    () => (branches.length === 1 ? String(branches[0].id) : ''),
-    [branches],
+    () => resolveDefaultBranchId(branches, posBranchName),
+    [branches, posBranchName],
   );
 
   const openCreate = useCallback(() => {
@@ -239,6 +283,22 @@ export default function CajeroTransacciones() {
     setFormErrors({});
     setShowForm(true);
   }, [defaultFormBranchId, selectedCashier]);
+
+  // Nombre mostrado (texto plano): en edición, el de la sucursal del registro;
+  // en alta, el de config.json tal cual.
+  const formBranchName = useMemo(() => {
+    if (editingId != null) {
+      return branches.find((b) => String(b.id) === form.branchId)?.name ?? posBranchName;
+    }
+    return posBranchName;
+  }, [editingId, branches, form.branchId, posBranchName]);
+
+  // Si el formulario de alta se abrió antes de que cargaran las sucursales o la
+  // config, completar la sucursal en cuanto estén (sin pisar una elección manual).
+  useEffect(() => {
+    if (!showForm || editingId != null || !defaultFormBranchId) return;
+    setForm((prev) => (prev.branchId ? prev : { ...prev, branchId: defaultFormBranchId }));
+  }, [showForm, editingId, defaultFormBranchId]);
 
   const handleEdit = useCallback((transaction: CashierTransaction) => {
     if (!transaction) return;
@@ -325,7 +385,8 @@ export default function CajeroTransacciones() {
     }
 
     if (!values.branchId) {
-      errors.branchId = 'Selecciona la sucursal.';
+      errors.branchId =
+        'La sucursal de config.json no existe en la tienda online. Revisa el nombre.';
     }
 
     const cashier = values.cashierName.trim();
@@ -712,22 +773,23 @@ export default function CajeroTransacciones() {
                 <label className="cajero-tx-label" htmlFor="cajero-tx-form-branch">
                   Sucursal <span aria-hidden>*</span>
                 </label>
-                <select
+                {/* Solo lectura: la sucursal viene de config.json (alta) o del registro (edición). */}
+                <input
                   id="cajero-tx-form-branch"
                   className="cajero-tx-input"
-                  value={form.branchId}
-                  onChange={(ev) => setFormField('branchId', ev.target.value)}
-                  disabled={loadingBranches}
-                  aria-required="true"
+                  type="text"
+                  value={formBranchName}
+                  placeholder={loadingBranches ? 'Cargando…' : 'Sin sucursal configurada'}
+                  readOnly
+                  tabIndex={-1}
+                  aria-readonly="true"
                   aria-invalid={Boolean(formErrors.branchId)}
-                >
-                  <option value="">Selecciona una sucursal…</option>
-                  {branches.map((b) => (
-                    <option key={b.id} value={String(b.id)}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
+                />
+                {!formErrors.branchId && !loadingBranches && formBranchName && !form.branchId && (
+                  <span className="cajero-tx-field-error" role="alert">
+                    Esta sucursal no existe en la tienda online (revisa el nombre en config.json).
+                  </span>
+                )}
                 {formErrors.branchId && (
                   <span className="cajero-tx-field-error" role="alert">
                     {formErrors.branchId}

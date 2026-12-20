@@ -153,6 +153,16 @@ export const DEFAULT_POS_CONFIG: POSPageConfig = {
       onClick: "onReceivablesClick",
     },
     {
+      id: "sales-by-client",
+      title: "Ventas por Clientes",
+      icon: "�",
+      description: "Ranking, tendencias y clientes en riesgo",
+      section: "people",
+      visible: true,
+      order: 4,
+      onClick: "onSalesByClientClick",
+    },
+    {
       id: "online-store",
       title: "Tienda Online",
       icon: "🌐",
@@ -201,6 +211,16 @@ export const DEFAULT_POS_CONFIG: POSPageConfig = {
       visible: true,
       order: 3,
       onClick: "onAccountPayablesClick",
+    },
+    {
+      id: "sales-by-product",
+      title: "Ventas por Productos",
+      icon: "📦",
+      description: "Qué se vende, margen y qué reabastecer",
+      section: "purchases",
+      visible: true,
+      order: 4,
+      onClick: "onSalesByProductClick",
     },
     {
       id: "copies",

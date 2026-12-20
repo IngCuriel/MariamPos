@@ -5,6 +5,7 @@ import {
   openShift,
   closeShift,
   getActiveShift,
+  getAllOpenShifts,
   getShiftSummary,
   getCashMovementsByShift,
 } from "../../api/cashRegister";
@@ -84,7 +85,14 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
   const [creditsInfo, setCreditsInfo] = useState<any>(null);
   const [summaryData, setSummaryData] = useState<ShiftSummary | null>(null);
   const [showSummary, setShowSummary] = useState(false);
+  // Turnos abiertos en ESTA caja. Normalmente es 1; si hay más, se avisa en
+  // el modo "cerrar" porque las ventas pueden estar repartidas entre ellos.
+  const [openShiftsInRegister, setOpenShiftsInRegister] = useState<CashRegisterShift[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Candado de envío: evita que una misma acción (un Enter, un doble clic) abra
+  // o cierre el turno dos veces. Es un ref (no estado) porque debe valer en el
+  // mismo instante, antes de que React vuelva a renderizar.
+  const submittingRef = useRef(false);
 
   // Detectar si es móvil
   useEffect(() => {
@@ -109,9 +117,22 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
         setMode("close");
         // Cargar movimientos de efectivo
         loadCashMovements(shift.id);
+        loadOpenShiftsInRegister();
       }
     } catch (error) {
       console.error("Error al verificar turno activo:", error);
+    }
+  };
+
+  // Detecta si hay más de un turno abierto en esta caja (no debería pasar).
+  // Si la consulta falla no se interrumpe el cierre: solo no se muestra el aviso.
+  const loadOpenShiftsInRegister = async () => {
+    try {
+      const open = await getAllOpenShifts(cashRegister, branch);
+      setOpenShiftsInRegister(open);
+    } catch (error) {
+      console.error("Error al verificar turnos abiertos:", error);
+      setOpenShiftsInRegister([]);
     }
   };
 
@@ -210,6 +231,9 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
   }, [activeShift, mode]);
 
   const handleOpenShift = async () => {
+    // Ya hay una apertura en curso: ignorar (doble Enter, doble clic).
+    if (submittingRef.current) return;
+
     if (!initialCash || parseFloat(initialCash) < 0) {
       Swal.fire({
         icon: "warning",
@@ -220,6 +244,7 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     try {
       // Usar el cajero del contexto (seleccionado en HomePage)
@@ -254,12 +279,14 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
         confirmButtonText: "Entendido",
       });
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleCloseShift = async () => {
-    if (!activeShift) return;
+    // Ya hay un cierre (o su confirmación) en curso: ignorar el segundo disparo.
+    if (!activeShift || submittingRef.current) return;
 
     if (!finalCash || parseFloat(finalCash) < 0) {
       Swal.fire({
@@ -271,6 +298,10 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
       return;
     }
 
+    // El candado cubre también la pregunta de confirmación: sin él, un doble
+    // Enter abría dos diálogos encimados.
+    submittingRef.current = true;
+    try {
     // Confirmación para evitar cierres accidentales (ej: escaneo con Enter).
     const confirm = await Swal.fire({
       icon: "question",
@@ -323,6 +354,9 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
     } finally {
       setLoading(false);
     }
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
   const loadShiftSummary = async () => {
@@ -338,12 +372,15 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
       // Los créditos se restan porque representan dinero que NO se recibió en efectivo.
       const ventasEfectivo =
         summary.paymentMethods?.efectivo?.total || summary.totals?.totalCash || 0;
+      // Efectivo de ventas canceladas: entró a caja; la SALIDA de su devolución lo compensa.
+      const efectivoCanceladas = summary.totals?.cancelledSalesCash || 0;
       const netoMovimientos = summary.cashMovementsSummary?.neto || 0;
       const abonosEfectivo = summary.creditsInfo?.totalCreditPaymentsCash || 0;
       const creditosGenerados = summary.creditsInfo?.totalCreditsGenerated || 0;
       const expectedCash =
         summary.shift.initialCash +
         ventasEfectivo +
+        efectivoCanceladas +
         netoMovimientos +
         abonosEfectivo -
         creditosGenerados;
@@ -376,7 +413,10 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mode, initialCash, finalCash, activeShift]);
+    // `notes`, `selectedCashier`, `branch` y `cashRegister` también se leen
+    // dentro de los manejadores: sin ellos en las dependencias, Enter usaba
+    // valores viejos (p. ej. las notas del cierre escritas después).
+  }, [mode, initialCash, finalCash, notes, activeShift, selectedCashier, branch, cashRegister]);
 
   if (mode === "open") {
     return (
@@ -409,12 +449,9 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
                 inputMode="decimal"
                 value={initialCash}
                 onChange={(e) => setInitialCash(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    handleOpenShift();
-                  }
-                }}
+                // Enter lo maneja SOLO el listener global del modal (arriba).
+                // Antes este campo también lo manejaba y un Enter disparaba
+                // handleOpenShift dos veces.
                 style={{ flex: 1 }}
               />
               <button
@@ -516,6 +553,7 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
   const expectedCash =
     activeShift.initialCash +
     activeShift.totalCash +
+    (activeShift.cancelledSalesCash || 0) +
     totalCashMovements +
     abonosEfectivo -
     creditosGenerados;
@@ -565,6 +603,31 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
         <h2 className="modal-title" style={{ fontSize: "1.5rem", marginBottom: "12px", marginTop: "0" }}>
           🔴 Cerrar Turno #{activeShift.id}
         </h2> 
+        {openShiftsInRegister.length > 1 && (
+          <div className="shift-dup-warning" role="alert">
+            <strong>
+              ⚠️ Hay {openShiftsInRegister.length} turnos abiertos en {cashRegister}
+            </strong>
+            <p>
+              Esto no debería pasar. Las ventas pueden estar repartidas entre ellos, por eso el
+              efectivo esperado de este turno puede no coincidir. Revisa antes de cerrar.
+            </p>
+            <ul>
+              {openShiftsInRegister.map((s) => (
+                <li key={s.id} className={s.id === activeShift.id ? "is-current" : undefined}>
+                  <span>
+                    Turno #{s.id}
+                    {s.id === activeShift.id ? " (el que vas a cerrar)" : ""}
+                  </span>
+                  <span>
+                    {s.sales?.length ?? 0} {(s.sales?.length ?? 0) === 1 ? "venta" : "ventas"} · fondo{" "}
+                    {money(s.initialCash)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {/* Layout en dos columnas */}
         <div style={{ 
           display: "grid", 
@@ -600,6 +663,12 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
                 <span>🏦 Transferencia</span>
                 <span className="shsi-amount shsi-amount--transfer">{money(activeShift.totalTransfer)}</span>
               </div>
+              {(activeShift.totalWallet || 0) > 0 && (
+                <div className="shsi-row">
+                  <span>👛 Monedero</span>
+                  <span className="shsi-amount shsi-amount--transfer">{money(activeShift.totalWallet ?? 0)}</span>
+                </div>
+              )}
               {totalRegalo > 0 && (
                 <div className="shsi-row">
                   <span>🎁 Regalo</span>
@@ -676,6 +745,8 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
               <span className="shsi-expected-value">{money(expectedCash)}</span>
               <span className="shsi-expected-formula">
                 Fondo {money(activeShift.initialCash)} + Ventas efectivo {money(activeShift.totalCash)}
+                {(activeShift.cancelledSalesCash || 0) > 0 &&
+                  ` + Efectivo de ventas canceladas ${money(activeShift.cancelledSalesCash ?? 0)}`}
                 {totalCashMovements !== 0 &&
                   ` ${totalCashMovements >= 0 ? "+" : "−"} Movimientos ${money(Math.abs(totalCashMovements))}`}
                 {abonosEfectivo > 0 && ` + Abonos ${money(abonosEfectivo)}`}

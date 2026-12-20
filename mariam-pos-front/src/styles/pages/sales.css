@@ -1745,6 +1745,14 @@
 }
 .stb-btn--soft:hover { background: #e2e8f0; }
 
+/* Aviso (más de un turno abierto en la caja) */
+.stb-btn--warn {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fcd34d;
+}
+.stb-btn--warn:hover { background: #fde68a; }
+
 /* Info (Verificar precio) */
 .stb-btn--info {
   background: #e0f2fe;

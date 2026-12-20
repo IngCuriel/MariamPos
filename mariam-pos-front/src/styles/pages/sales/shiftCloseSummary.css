@@ -172,3 +172,49 @@
 .shsi-expected--sidebar .shsi-expected-value {
   font-size: 1.35rem;
 }
+
+/* ===== Aviso: más de un turno abierto en la misma caja ===== */
+.shift-dup-warning {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #fcd34d;
+  border-left: 4px solid #f59e0b;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.shift-dup-warning strong {
+  display: block;
+  font-size: 0.92rem;
+  color: #92400e;
+}
+
+.shift-dup-warning p {
+  margin: 4px 0 8px;
+}
+
+.shift-dup-warning ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shift-dup-warning li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.shift-dup-warning li + li {
+  margin-top: 2px;
+}
+
+.shift-dup-warning li.is-current {
+  background: #fef3c7;
+  font-weight: 700;
+}

@@ -1,0 +1,297 @@
+/* Ventas por Productos — extras sobre salesByClientModal.css (se reutilizan sus
+   clases sbc-). Prefijo propio: spb- */
+
+/* Fila del ranking: rank | producto | participación | unidades | importe | variación | ▾ */
+.spb-row-main {
+  grid-template-columns: 34px minmax(0, 1.6fr) minmax(120px, 0.9fr) 84px 112px 74px 20px;
+}
+
+.spb-units {
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-align: right;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spb-units small,
+.spb-stock small {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #94a3b8;
+}
+
+/* Clase ABC */
+.spb-abc {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.spb-abc--A {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.spb-abc--B {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.spb-abc--C {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+/* Detalle de 4 columnas */
+.spb-detail {
+  grid-template-columns: 1.3fr 1fr 1fr 1fr;
+}
+
+.spb-bars {
+  height: 84px;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  padding: 6px 4px 0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.spb-bar {
+  flex: 1;
+  height: 100%;
+  min-width: 3px;
+  max-width: 28px;
+  display: flex;
+  align-items: flex-end;
+}
+
+.spb-bar span {
+  display: block;
+  width: 100%;
+  border-radius: 4px 4px 0 0;
+  background: #6366f1;
+}
+
+.spb-bar:hover span {
+  background: #4338ca;
+}
+
+.spb-bars-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+/* Por agotarse */
+.spb-stock-row {
+  grid-template-columns: 34px minmax(0, 1.6fr) 84px 96px minmax(120px, 0.9fr);
+}
+
+.spb-stock {
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-align: right;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spb-cover {
+  justify-self: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.spb-cover--critical {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.spb-cover--warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.spb-suggest {
+  font-size: 0.82rem;
+  text-align: right;
+  color: #475569;
+}
+
+/* Sin movimiento */
+.spb-idle-row {
+  grid-template-columns: 34px minmax(0, 1.8fr) 110px 112px;
+}
+
+.spb-tied {
+  color: #b45309;
+}
+
+@media (max-width: 1000px) {
+  .spb-row-main {
+    grid-template-columns: 34px minmax(0, 1fr) 78px 104px 70px 18px;
+  }
+
+  .spb-stock-row {
+    grid-template-columns: 34px minmax(0, 1fr) 76px 90px;
+  }
+
+  .spb-suggest {
+    display: none;
+  }
+
+  .spb-detail {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .spb-row-main {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+  }
+
+  .spb-units {
+    display: none;
+  }
+
+  .spb-stock-row,
+  .spb-idle-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+  }
+
+  .spb-cover {
+    display: none;
+  }
+
+  .spb-detail {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Filtros por departamento / categoría */
+.spb-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.spb-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.spb-scope-label {
+  flex-shrink: 0;
+  width: 78px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+/* Fila desplazable con el dedo; sin barra visible para mantenerla limpia. */
+.spb-scope-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  padding: 2px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.spb-scope-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.spb-chip {
+  flex-shrink: 0;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 1.5px solid #d1d5db;
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #475569;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.spb-chip:hover {
+  border-color: #94a3b8;
+}
+
+.spb-chip--sub {
+  min-height: 36px;
+  font-size: 0.8rem;
+}
+
+.spb-chip--active {
+  border-color: var(--modal-search-bg);
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.spb-chip-amount {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+.spb-chip--active .spb-chip-amount {
+  color: #3b82f6;
+}
+
+.spb-scope-active {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 88px;
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+@media (max-width: 640px) {
+  .spb-scope-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .spb-scope-label {
+    width: auto;
+  }
+
+  .spb-scope-active {
+    padding-left: 0;
+  }
+}

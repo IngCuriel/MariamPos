@@ -17,6 +17,10 @@ import { getSaleReversals } from "../../api/returns";
 import CancelSaleModal from "./CancelSaleModal";
 import ReturnSaleModal from "./ReturnSaleModal";
 import CancellationReturnReceipt from "./CancellationReturnReceipt";
+import PaymentModal from "./PaymentModal";
+import ClientSelectionModal from "./ClientSelectionModal";
+import { buildMixedReference } from "../../utils/paymentMethods";
+import type { ConfirmPaymentData } from "../../types/index";
 import DatePicker, { registerLocale } from "react-datepicker";
 import { es } from "date-fns/locale/es";
 import "react-datepicker/dist/react-datepicker.css";
@@ -53,6 +57,15 @@ export default function ShiftHistoryPage({
   const [actionSale, setActionSale] = useState<Sale | null>(null);
   // Modal activo para la venta cargada: "cancel" | "return" | null.
   const [activeModal, setActiveModal] = useState<"cancel" | "return" | null>(null);
+  // Corrección del método de pago: misma pantalla que el cobro de ventas.
+  const [paymentFixSale, setPaymentFixSale] = useState<{
+    id: number;
+    label: string;
+    total: number;
+    clientName: string; // Cliente elegido en la corrección ("" = Público en General)
+    originalClientName: string;
+  } | null>(null);
+  const [showFixClientModal, setShowFixClientModal] = useState(false);
   // Carga en curso de la venta completa antes de abrir el modal.
   const [loadingSaleId, setLoadingSaleId] = useState<number | null>(null);
   // Comprobante a imprimir tras una cancelación/devolución exitosa (Req 10).
@@ -89,6 +102,9 @@ export default function ShiftHistoryPage({
     }
   };
 
+  // Cancelar/Devolver/Ver reversiones están desactivados por ahora (botones comentados); se conserva
+  // la lógica para reactivarlos sin reescribir.
+  void openSaleAction;
   const closeSaleAction = () => {
     setActiveModal(null);
     setActionSale(null);
@@ -278,47 +294,61 @@ export default function ShiftHistoryPage({
       setLoadingSaleId(null);
     }
   };
+  void showReversals; // Ver reversiones desactivado por ahora (botón comentado)
 
-  // Corregir el método de pago de una venta (solo métodos simples, turno abierto).
-  // Útil cuando se cobró con tarjeta/transferencia pero quedó como efectivo.
-  const correctPayment = async (saleId: number, folio?: string) => {
-    // Usar el folio solo si no está vacío; si no, caer al id numérico.
-    const saleLabel = folio && folio.trim() ? folio.trim() : `#${saleId}`;
-    const { value: method } = await Swal.fire<string>({
-      title: `Corregir método de pago - ${saleLabel}`,
-      input: "radio",
-      inputOptions: {
-        Efectivo: "💵 Efectivo",
-        Tarjeta: "💳 Tarjeta",
-        Transferencia: "🏦 Transferencia",
-        Regalo: "🎁 Regalo",
-      },
-      inputValidator: (v) => (!v ? "Selecciona un método de pago" : undefined),
-      showCancelButton: true,
-      confirmButtonText: "Guardar",
-      cancelButtonText: "Cancelar",
+  // Corregir el método de pago (turno abierto, venta no cancelada) con la misma
+  // pantalla de cobro. Regalo exige elegir un cliente.
+  const correctPayment = (sale: Sale) => {
+    const label = sale.folio && sale.folio.trim() ? sale.folio.trim() : `#${sale.id}`;
+    setPaymentFixSale({
+      id: sale.id,
+      label,
+      total: sale.total || 0,
+      // Siempre inicia sin cliente: el cajero confirma Público en General o elige otro.
+      clientName: "",
+      originalClientName: sale.clientName || "",
     });
+  };
 
-    if (!method) return;
-
+  const savePaymentCorrection = async (data: ConfirmPaymentData) => {
+    if (!paymentFixSale) return;
+    const { id, label, clientName } = paymentFixSale;
+    const methodLabels: Record<string, string> = {
+      efectivo: "Efectivo",
+      tarjeta: "Tarjeta",
+      transferencia: "Transferencia",
+      monedero: "Monedero electrónico",
+      regalo: "Regalo",
+      mixto: "Mixto",
+    };
     try {
-      setLoadingSaleId(saleId);
-      await updateSalePaymentMethod(saleId, method);
+      setLoadingSaleId(id);
+      await updateSalePaymentMethod(id, {
+        paymentMethod: data.paymentType,
+        paymentReference:
+          data.paymentType === "mixto"
+            ? buildMixedReference(data.mixedReferences)
+            : data.paymentReference,
+        mixedParts: data.paymentType === "mixto" ? data.mixedParts : undefined,
+        // El cliente confirmado en la corrección se guarda en la venta.
+        clientName: clientName || "Publico en General",
+      });
+      setPaymentFixSale(null);
       Swal.fire({
         icon: "success",
         title: "Método actualizado",
-        text: `El pago de la venta ${saleLabel} ahora es ${method}.`,
+        text: `El pago de la venta ${label} ahora es ${methodLabels[data.paymentType] ?? data.paymentType}.`,
         timer: 1800,
         showConfirmButton: false,
       });
       await refreshSelectedShift();
     } catch (error: any) {
-      const data = error?.response?.data;
+      const res = error?.response?.data;
       Swal.fire({
         icon: "warning",
         title: "No se pudo corregir el pago",
         text:
-          data?.error ||
+          res?.error ||
           "Revisa que la venta no esté cancelada y que su turno esté abierto.",
         confirmButtonText: "Entendido",
       });
@@ -414,6 +444,7 @@ export default function ShiftHistoryPage({
       acc.totalCash += shift.totalCash || 0;
       acc.totalCard += shift.totalCard || 0;
       acc.totalTransfer += shift.totalTransfer || 0;
+      acc.totalWallet += shift.totalWallet || 0;
       acc.totalOther += shift.totalOther || 0;
       acc.totalShifts += 1;
       return acc;
@@ -422,6 +453,7 @@ export default function ShiftHistoryPage({
       totalCash: 0,
       totalCard: 0,
       totalTransfer: 0,
+      totalWallet: 0,
       totalOther: 0,
       totalShifts: 0,
     }
@@ -482,45 +514,30 @@ export default function ShiftHistoryPage({
         <div className="shift-history-content">
           {/* Columna izquierda - Lista de turnos */}
           <div className="shifts-list-section">
-            {/* Resumen de totales */}
-            <div className="totals-summary">
-              <div className="total-item">
-                <span className="total-label">💵 Efectivo Total:</span>
-                <span className="total-value cash">
-                  {totals.totalCash.toLocaleString("es-MX", {
-                    style: "currency",
-                    currency: "MXN",
-                  })}
-                </span>
-              </div>
-              <div className="total-item">
-                <span className="total-label">💳 Tarjeta Total:</span>
-                <span className="total-value cards">
-                  {totals.totalCard.toLocaleString("es-MX", {
-                    style: "currency",
-                    currency: "MXN",
-                  })}
-                </span>
-              </div>
-              <div className="total-item">
-                <span className="total-label">🎁 Regalo Total:</span>
-                <span className="total-value regalo">
-                  {shifts.reduce((sum, shift) => {
-                    const regalo = calculateRegalo(shift);
-                    return sum + regalo;
-                  }, 0).toLocaleString("es-MX", {
-                    style: "currency",
-                    currency: "MXN",
-                  })}
-                </span>
-              </div>
-              <div className="total-item">
-                <span className="total-label">📦 Total Turnos:</span>
-                <span className="total-value shifts">
-                  {totals.totalShifts}
-                </span>
-              </div>
-            </div>
+            {/* Resumen de totales (una sola línea) */}
+            {(() => {
+              const mxn = (n: number) =>
+                n.toLocaleString("es-MX", { style: "currency", currency: "MXN" });
+              const totalRegalo = shifts.reduce((sum, shift) => sum + calculateRegalo(shift), 0);
+              const items: Array<{ label: string; value: string; tone: string }> = [
+                { label: "💵 Efectivo", value: mxn(totals.totalCash), tone: "cash" },
+                { label: "💳 Tarjeta", value: mxn(totals.totalCard), tone: "cards" },
+                { label: "🏦 Transferencia", value: mxn(totals.totalTransfer), tone: "transfer" },
+                { label: "👛 Monedero", value: mxn(totals.totalWallet), tone: "wallet" },
+                { label: "🎁 Regalo", value: mxn(totalRegalo), tone: "regalo" },
+                { label: "📦 Turnos", value: String(totals.totalShifts), tone: "shifts" },
+              ];
+              return (
+                <div className="totals-summary">
+                  {items.map((item) => (
+                    <div key={item.tone} className="total-item" title={`${item.label}: ${item.value}`}>
+                      <span className="total-label">{item.label}</span>
+                      <span className={`total-value ${item.tone}`}>{item.value}</span>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
             <div className="filters-section">
               <div className="filter-group">
@@ -592,6 +609,7 @@ export default function ShiftHistoryPage({
                             (shift.totalCash || 0) +
                             (shift.totalCard || 0) +
                             (shift.totalTransfer || 0) +
+                            (shift.totalWallet || 0) +
                             (shift.totalOther || 0)
                           ).toLocaleString("es-MX", {
                             style: "currency",
@@ -693,6 +711,14 @@ export default function ShiftHistoryPage({
                       ${selectedShift.totalTransfer.toFixed(2)}
                     </span>
                   </div>
+                  {(selectedShift.totalWallet || 0) > 0 && (
+                    <div className="payment-method-item">
+                      <span className="payment-label">👛 Monedero:</span>
+                      <span className="payment-value transfer">
+                        ${(selectedShift.totalWallet ?? 0).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
                   {(() => {
                     const totalRegalo = calculateRegalo(selectedShift);
                     const totalOtros = selectedShift.totalOther - totalRegalo;
@@ -989,6 +1015,8 @@ export default function ShiftHistoryPage({
                                 flexWrap: "wrap",
                               }}
                             >
+                              {/* DESACTIVADO TEMPORALMENTE: Cancelar y Devolver (por ahora no se usan).
+                                  Para reactivarlos, quita este comentario.
                               <button
                                 onClick={() => openSaleAction(sale.id, "cancel")}
                                 disabled={isCancelled || isLoadingThis}
@@ -1037,6 +1065,9 @@ export default function ShiftHistoryPage({
                               >
                                 ↩️ Devolver
                               </button>
+                              */}
+                              {/* DESACTIVADO TEMPORALMENTE: Ver reversiones (por ahora no se usa).
+                                  Para reactivarlo, quita este comentario.
                               <button
                                 onClick={() => showReversals(sale.id, sale.folio)}
                                 disabled={isLoadingThis}
@@ -1054,15 +1085,12 @@ export default function ShiftHistoryPage({
                               >
                                 🔎 Ver reversiones
                               </button>
-                              {/* Corregir pago: solo turno abierto, venta no cancelada
-                                  y método simple (no mixto). */}
+                              */}
+                              {/* Corregir pago: solo turno abierto y venta no cancelada. */}
                               {selectedShift?.status === "OPEN" &&
-                                !isCancelled &&
-                                !(sale.paymentMethod || "")
-                                  .toLowerCase()
-                                  .includes("mixto") && (
+                                !isCancelled && (
                                   <button
-                                    onClick={() => correctPayment(sale.id, sale.folio)}
+                                    onClick={() => correctPayment(sale)}
                                     disabled={isLoadingThis}
                                     title="Corregir método de pago"
                                     style={{
@@ -1091,6 +1119,38 @@ export default function ShiftHistoryPage({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Corrección del método de pago (misma pantalla que el cobro) */}
+      {paymentFixSale && (
+        <PaymentModal
+          mode="correction"
+          title={`Corregir pago · ${paymentFixSale.label}`}
+          total={paymentFixSale.total}
+          clientName={paymentFixSale.clientName}
+          containersDepositInfo={null}
+          onClose={() => setPaymentFixSale(null)}
+          onConfirm={(data) => void savePaymentCorrection(data)}
+          onRequestClient={() => setShowFixClientModal(true)}
+          suspended={showFixClientModal}
+          confirmClient
+          clientHint={
+            paymentFixSale.originalClientName
+              ? `Cliente registrado en la venta: ${paymentFixSale.originalClientName}`
+              : undefined
+          }
+        />
+      )}
+      {showFixClientModal && paymentFixSale && (
+        <ClientSelectionModal
+          isOpen={showFixClientModal}
+          currentClient={paymentFixSale.clientName || "Publico en General"}
+          onClose={() => setShowFixClientModal(false)}
+          onSelect={(name) => {
+            setPaymentFixSale((prev) => (prev ? { ...prev, clientName: name } : prev));
+            setShowFixClientModal(false);
+          }}
+        />
       )}
 
       {/* Modal de cancelación de venta (Req 1.x) */}

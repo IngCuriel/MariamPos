@@ -65,8 +65,12 @@ export interface Product {
   presentations?: ProductPresentation[]; // Presentaciones opcionales para compatibilidad
   trackInventory?: boolean; // Si el producto maneja inventario
   inventory?: Inventory;
+  isFrequent?: boolean; // Producto muy frecuente: aparece en el carrusel de ventas
   isKit?: boolean; // 🆕 NUEVO: Si es un kit/combo
   kitItems?: KitItem[]; // 🆕 NUEVO: Items del kit (solo si isKit = true)
+  // Estado de sincronización con la tienda online (solo lectura, lo maneja el
+  // backend): "pendiente" = falta enviarlo / "enviado" = ya está en la tienda.
+  syncStatus?: string;
 }
 
 // Unidad de medida (catálogo informativo): pza, kg, L, caja, etc.
@@ -200,12 +204,16 @@ export interface SaleDetail {
 }
 
 export interface ConfirmPaymentData {
-   paymentType: string; // "efectivo" | "tarjeta" | "mixto" | "regalo"
+   paymentType: string; // "efectivo" | "tarjeta" | "transferencia" | "monedero" | "mixto" | "regalo"
    amountReceived: number; // Total recibido (para efectivo) o total (para tarjeta/mixto)
    change: number; // Cambio (solo aplica a efectivo)
    cashAmount?: number; // Monto en efectivo (solo para mixto)
-   cardAmount?: number; // Monto en tarjeta (solo para mixto)
-   paymentReference?: string; // Folio/referencia del comprobante (tarjeta/mixto)
+   cardAmount?: number; // Monto del segundo método (solo para mixto)
+   /** Mixto: monto por método (efectivo solo de productos, sin envases). */
+   mixedParts?: { cash: number; card: number; transfer: number; wallet: number };
+   /** Mixto: referencia opcional por método sin efectivo. */
+   mixedReferences?: { card?: string; transfer?: string; wallet?: string };
+   paymentReference?: string; // Folio/referencia (obligatoria en tarjeta/transferencia/monedero; opcional en mixto)
    creditAmount?: number; // Monto a crédito (si hay faltante y se permite crédito)
    containersDepositInfo?: {
      total: number;
@@ -305,7 +313,9 @@ export interface CashRegisterShift {
   totalCash: number; // Total en efectivo
   totalCard: number; // Total en tarjeta
   totalTransfer: number; // Total en transferencia
+  totalWallet?: number; // Total en monedero electrónico (no es efectivo)
   totalOther: number; // Otros métodos
+  cancelledSalesCash?: number; // Efectivo de ventas canceladas (no incluido en totalCash)
   
   // Estado
   status: ShiftStatus;
@@ -355,7 +365,9 @@ export interface ShiftSummary {
     totalCash: number;
     totalCard: number;
     totalTransfer: number;
+    totalWallet?: number;
     totalOther: number;
+    cancelledSalesCash?: number; // Efectivo de ventas canceladas (no incluido arriba)
   };
   statistics: {
     totalSales: number;

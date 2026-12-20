@@ -203,6 +203,27 @@ async function loadConfig(): Promise<Config> {
   return defaultConfig;
 }
 
+let configuredBranchPromise: Promise<string> | null = null;
+
+/**
+ * Sucursal configurada en config.json (campo "sucursal"). Se lee del archivo
+ * (una vez por sesión) en lugar de localStorage, que puede quedar desactualizado.
+ * Si no se puede leer, cae a localStorage.
+ */
+export function getConfiguredBranchName(): Promise<string> {
+  if (!configuredBranchPromise) {
+    configuredBranchPromise = loadConfig()
+      .then((config) => {
+        const fromFile = (config.sucursal ?? "").trim();
+        return fromFile && fromFile !== "DEFAULT"
+          ? fromFile
+          : localStorage.getItem("sucursal") ?? "";
+      })
+      .catch(() => localStorage.getItem("sucursal") ?? "");
+  }
+  return configuredBranchPromise;
+}
+
 // Función que inicializa y devuelve el cliente Axios
 export async function getAxiosClient() {
   if (axiosClient) {

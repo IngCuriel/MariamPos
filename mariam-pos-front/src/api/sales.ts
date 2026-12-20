@@ -38,14 +38,21 @@ export const createSale = async (sale: Omit<Sale, "id" | 'details' | 'createdAt'
 };
 
 // Corrige el método de pago de una venta (solo métodos simples). PATCH /sales/:id/payment-method
+export interface SalePaymentCorrection {
+  paymentMethod: string; // efectivo | tarjeta | transferencia | monedero | regalo | mixto
+  paymentReference?: string;
+  mixedParts?: { cash: number; card: number; transfer: number; wallet: number };
+  clientName?: string; // Requerido (no Público en General) para regalo
+}
+
 export const updateSalePaymentMethod = async (
   saleId: number,
-  paymentMethod: string
+  correction: SalePaymentCorrection
 ): Promise<Sale> => {
   const clientAxios = await getAxiosClient();
   const { data } = await clientAxios.patch<Sale>(
     `/sales/${saleId}/payment-method`,
-    { paymentMethod }
+    correction
   );
   return data;
 };
@@ -139,3 +146,149 @@ export const getSalesByDepartment = async (
   return data;
 };
 
+
+// ---- Reporte "Ventas por clientes" ----
+export interface ClientSalesRow {
+  name: string;
+  isGeneral: boolean;
+  revenue: number;
+  tickets: number;
+  avgTicket: number;
+  lastPurchase: string | null;
+  prevRevenue: number;
+  prevTickets: number;
+  sharePct: number;
+  pendingCredit: number;
+}
+
+export interface ClientAtRiskRow {
+  name: string;
+  prevRevenue: number;
+  prevTickets: number;
+  lastPurchase: string | null;
+  pendingCredit: number;
+}
+
+export interface ClientSalesReport {
+  period: { start: string; end: string; days: number; prevStart: string; prevEnd: string };
+  totals: {
+    revenue: number;
+    tickets: number;
+    avgTicket: number;
+    prevRevenue: number;
+    prevTickets: number;
+    generalRevenue: number;
+    identifiedRevenue: number;
+    identifiedClients: number;
+  };
+  clients: ClientSalesRow[];
+  atRisk: ClientAtRiskRow[];
+}
+
+export interface ClientSalesDetail {
+  topProducts: { name: string; quantity: number; revenue: number }[];
+  paymentMix: { method: string; total: number }[];
+  recentSales: { id: number; folio?: string | null; createdAt: string; total: number; paymentMethod?: string | null }[];
+}
+
+export const getClientSalesReport = async (params: {
+  start: string;
+  end: string;
+  cashRegister?: string;
+}): Promise<ClientSalesReport> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<ClientSalesReport>("/sales/by-client/report", { params });
+  return data;
+};
+
+export const getClientSalesDetail = async (params: {
+  name: string;
+  start: string;
+  end: string;
+  cashRegister?: string;
+}): Promise<ClientSalesDetail> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<ClientSalesDetail>("/sales/by-client/detail", { params });
+  return data;
+};
+
+// ---- Reporte "Ventas por productos" ----
+export interface ProductSalesRow {
+  id: number;
+  code: string | null;
+  name: string;
+  category: string;
+  department: string;
+  departmentIcon: string | null;
+  unit: string;
+  revenue: number;
+  units: number;
+  tickets: number;
+  avgPrice: number;
+  cost: number | null;
+  margin: number | null;
+  marginPct: number | null;
+  sharePct: number;
+  abc: "A" | "B" | "C";
+  prevRevenue: number;
+  prevUnits: number;
+  stock: number | null;
+  minStock: number | null;
+  daysOfCover: number | null;
+}
+
+export interface ProductIdleRow {
+  id: number;
+  code: string | null;
+  name: string;
+  category: string;
+  department: string;
+  stock: number;
+  tiedCapital: number;
+  lastSale: string | null;
+}
+
+export interface ProductSalesReport {
+  period: { start: string; end: string; days: number; prevStart: string; prevEnd: string };
+  totals: {
+    revenue: number;
+    units: number;
+    tickets: number;
+    products: number;
+    prevRevenue: number;
+    prevUnits: number;
+    marginAmount: number;
+    marginPct: number | null;
+    costCoveragePct: number;
+    classACount: number;
+  };
+  products: ProductSalesRow[];
+  noMovement: ProductIdleRow[];
+}
+
+export interface ProductSalesDetail {
+  bucketDays: number;
+  series: { date: string; units: number; revenue: number }[];
+  topClients: { name: string; units: number; revenue: number }[];
+}
+
+export const getProductSalesReport = async (params: {
+  start: string;
+  end: string;
+  cashRegister?: string;
+}): Promise<ProductSalesReport> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<ProductSalesReport>("/sales/by-product/report", { params });
+  return data;
+};
+
+export const getProductSalesDetail = async (params: {
+  productId: number;
+  start: string;
+  end: string;
+  cashRegister?: string;
+}): Promise<ProductSalesDetail> => {
+  const clientAxios = await getAxiosClient();
+  const { data } = await clientAxios.get<ProductSalesDetail>("/sales/by-product/detail", { params });
+  return data;
+};

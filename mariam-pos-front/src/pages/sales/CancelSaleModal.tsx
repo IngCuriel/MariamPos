@@ -5,6 +5,7 @@ import ReasonPicker, { type ReasonSelection } from "./ReasonPicker";
 import { cancelSale } from "../../api/returns";
 import type { CancelSaleRequest, CancelSaleResponse, Sale } from "../../types/index";
 import "../../styles/pages/sales/paymentModal.css";
+import { isNonCashPayment } from "../../utils/paymentMethods";
 
 interface CancelSaleModalProps {
   // Venta a cancelar. El modal usa su folio/total/sucursal/caja para armar el request.
@@ -54,9 +55,12 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
   // "efectivo" → sale efectivo de la caja; "transferencia" → se devuelve por
   // fuera (no toca la caja); "none" → no se devuelve dinero (error del cajero,
   // el cliente nunca pagó, etc.). Arranca en "efectivo" como opción por defecto.
+  // Ventas cobradas sin efectivo (tarjeta, transferencia, monedero, regalo):
+  // no se devuelve dinero, solo "Sin devolución" (cambio de mercancía).
+  const noMoneyRefund = isNonCashPayment(sale.paymentMethod, sale.total);
   const [refundMethod, setRefundMethod] = useState<
     "efectivo" | "transferencia" | "none"
-  >("efectivo");
+  >(noMoneyRefund ? "none" : "efectivo");
 
   // Destino del inventario para los productos que manejan stock:
   // "estandar" → regresa a existencias; "merma" → se da de baja (no regresa).
@@ -282,7 +286,13 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
                 ¿Cómo se devuelve el dinero al cliente?
               </label>
               <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                {[
+                {(noMoneyRefund
+                ? [{
+                    key: "none",
+                    label: "🚫 Sin devolución (cambio de mercancía)",
+                    hint: "La venta no se cobró en efectivo: no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.",
+                  }]
+                : [
                   {
                     key: "efectivo",
                     label: "💵 Efectivo",
@@ -298,7 +308,8 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
                     label: "🚫 No se devuelve dinero",
                     hint: "Error del cajero o el cliente no pagó; solo se cancela.",
                   },
-                ].map((opt) => {
+                ]
+                ).map((opt) => {
                   const active = refundMethod === opt.key;
                   return (
                     <label

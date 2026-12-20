@@ -25,12 +25,10 @@ export const OpenPriceModal = async (
   product: Product
 ): Promise<{ precio: number } | null> => {
   const { value: formValues } = await Swal.fire({
-    title: '💲 Precio del producto',
+    title: product.name,
     html: `
       <div style="display: flex; flex-direction: column; gap: 10px; text-align: left;">
-        <label style="font-weight: 600;">${product.name}</label>
-
-        <label style="font-weight: 600;">Precio</label>
+        <label style="font-weight: 600;">Ingresa el precio</label>
         <div style="display: flex; align-items: center; gap: 8px;">
           <input
             id="swal-precio"

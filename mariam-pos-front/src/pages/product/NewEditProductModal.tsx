@@ -11,6 +11,7 @@ import { getCategories } from "../../api/categories";
 import "../../styles/pages/products/newproductpage.css";
 import "../../styles/pages/products/productModal.css";
 import ProductHelpModal, { type ProductHelpTopic } from "./ProductHelpModal";
+import ProductSyncStatus from "./ProductSyncStatus";
 import { previewNextCode, suggestPrefix, createCodePrefix } from "../../api/codePrefixes";
 import { getUnits } from "../../api/units";
 import type { CodePreview, UnitOfMeasure } from "../../types/index";
@@ -51,6 +52,7 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
   const [saleType, setSaleType] = useState("Pieza");
   const [status, setStatus] = useState<number>(1);
   const [trackInventory, setTrackInventory] = useState<boolean>(false);
+  const [isFrequent, setIsFrequent] = useState<boolean>(false);
   const [initialStock, setInitialStock] = useState<number>(0);
   const [minStock, setMinStock] = useState<number>(0);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -146,6 +148,7 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
       setPromoPrice(0);
       setPromoEndsAt("");
       setTrackInventory(false);
+      setIsFrequent(false);
       // Restaurar la presentación base (1 pieza) descartando presentaciones extra.
       setPresentations([
         {
@@ -312,6 +315,7 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
         
         // Cargar configuración de inventario
         setTrackInventory(product.inventory?.trackInventory || false);
+        setIsFrequent(!!product.isFrequent);
         setInitialStock(product.inventory?.currentStock || 0);
         setMinStock(product.inventory?.minStock || 0);
         
@@ -350,6 +354,7 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
         setPromoEndsAt("");
         
         // Inicializar inventario
+        setIsFrequent(false);
         setTrackInventory(false);
         setInitialStock(0);
         setMinStock(0);
@@ -672,6 +677,12 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
         };
       }
       
+      // "Producto frecuente": se envía solo al editar y solo si cambió, así las
+      // instalaciones sin la columna migrada siguen guardando productos normal.
+      if (product && product.id !== 0 && isFrequent !== !!product.isFrequent) {
+        productToSave = { ...productToSave, isFrequent };
+      }
+
       // Guardar el producto (esperar a que termine)
       try {
         await onSave(productToSave);
@@ -1761,7 +1772,41 @@ const NewEditProductModal: React.FC<NewEditProductModalProps> = ({
           )}
          {activeTab === "avanzado" && (
             <div className="product-modal-tab-content">
+              {/* Estado de sincronización con la tienda online (solo al editar) */}
+              {product && <ProductSyncStatus key={product.id} product={product} />}
               <form onSubmit={handleSubmit} className="product-modal-form">
+                    {/* Producto frecuente: solo al editar (se envía solo si cambia). */}
+                    {product && (
+                    <div className="product-modal-inventory-section">
+                      <div className="product-modal-inventory-toggle-card">
+                        <div className="product-modal-toggle-header">
+                          <div className="product-modal-toggle-info">
+                            <span className="product-modal-toggle-label">
+                              <strong>Producto muy frecuente</strong>
+                            </span>
+                            <p className="product-modal-toggle-description">
+                              {isFrequent
+                                ? "Aparece en el carrusel de acceso rápido de la pantalla de ventas"
+                                : "No aparece en el carrusel de acceso rápido de ventas"}
+                            </p>
+                          </div>
+                          <div className="product-modal-toggle-switch">
+                            <input
+                              type="checkbox"
+                              id="isFrequent"
+                              name="isFrequent"
+                              checked={isFrequent}
+                              onChange={() => setIsFrequent(!isFrequent)}
+                              className="product-modal-switch-input"
+                            />
+                            <label htmlFor="isFrequent" className="product-modal-switch-label" aria-label="Marcar como producto muy frecuente">
+                              <span className="product-modal-switch-slider"></span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    )}
                     {/* Control de inventario: no aplica a Precio Abierto. */}
                     {!isOpenPrice && (
                     <div className="product-modal-inventory-section">

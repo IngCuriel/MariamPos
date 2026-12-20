@@ -388,3 +388,46 @@
   .shs-stat-value { font-size: 1.15rem; }
   .shs-btn-close { width: 100%; }
 }
+
+/* Cancelled sales: listed but not counted */
+.shs-tr-cancelled td {
+  color: #94a3b8;
+  background: #fafafa;
+}
+
+.shs-tr-cancelled .shs-td-total {
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.shs-badge-cancelled {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #b91c1c;
+  background: #fee2e2;
+  vertical-align: middle;
+}
+
+.shs-cancelled-count {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.shs-row-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: #94a3b8;
+}
