@@ -1,4 +1,5 @@
 import prisma from "../utils/prisma.js";
+import { ACTIVE_SALE_WHERE } from "../utils/shifts.js";
 
 // ============================================================
 // 📌 OBTENER TODO EL INVENTARIO (CON PAGINACIÓN Y FILTROS)
@@ -533,7 +534,8 @@ export const getStaleProducts = async (req, res) => {
     const productIds = products.map((p) => p.id);
     const salesAgg = await prisma.saleDetail.groupBy({
       by: ["productId"],
-      where: { productId: { in: productIds } },
+      // Ventas canceladas no cuentan como venta (ni resetean "días sin vender").
+      where: { productId: { in: productIds }, sale: ACTIVE_SALE_WHERE },
       _max: { createdAt: true },
       _sum: { quantity: true },
       _count: { _all: true },

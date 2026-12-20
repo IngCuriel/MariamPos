@@ -11,6 +11,8 @@
 // atomically (all-or-nothing).
 
 import prisma from "../utils/prisma.js";
+import { findCurrentOpenShift } from "../utils/shifts.js";
+import { isNonCashPayment, paymentBreakdown } from "../utils/paymentMethods.js";
 import {
   cashRefundAmount,
   validateReturnLines,
@@ -73,9 +75,8 @@ export function resolveReasonType(reason, reasonType) {
  */
 export async function resolveOpenShift(tx, branch, cashRegister) {
   if (!branch || !cashRegister) return null;
-  return tx.cashRegisterShift.findFirst({
-    where: { branch, cashRegister, status: "OPEN" },
-  });
+  // Mismo criterio que ventas y pantalla de turno: el turno abierto más reciente.
+  return findCurrentOpenShift(tx, branch, cashRegister);
 }
 
 /**
@@ -267,10 +268,28 @@ export const cancelSale = async (req, res) => {
     // "none" no tocan la caja. Si `refundMethod` no viene (compatibilidad), se
     // mantiene el comportamiento anterior: deducir del método de pago.
     const normalizedRefund = String(refundMethod || "").trim().toLowerCase();
+    // Ventas cobradas sin efectivo (tarjeta, transferencia, monedero, regalo):
+    // no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.
+    if (
+      isNonCashPayment(sale.paymentMethod, sale.total) &&
+      (normalizedRefund === "efectivo" || normalizedRefund === "transferencia")
+    ) {
+      return res.status(400).json({
+        error:
+          "Esta venta no se cobró en efectivo: no se devuelve dinero. Usa \"Sin devolución\" (cambio de mercancía).",
+        field: "refundMethod",
+      });
+    }
     let cashPortion;
     if (normalizedRefund === "efectivo") {
-      // Devuelve en efectivo el total de la venta (no aplica a "Pendiente").
-      cashPortion = sale.status === "Pendiente" ? 0 : sale.total || 0;
+      // Devuelve en efectivo solo lo cobrado en efectivo (en un mixto, la parte
+      // de tarjeta/transferencia no se devuelve). No aplica a "Pendiente".
+      cashPortion =
+        sale.status === "Pendiente"
+          ? 0
+          : paymentBreakdown(sale.paymentMethod, sale.total).isMixed
+            ? paymentBreakdown(sale.paymentMethod, sale.total).cash
+            : sale.total || 0;
     } else if (
       normalizedRefund === "transferencia" ||
       normalizedRefund === "none"
@@ -304,7 +323,9 @@ export const cancelSale = async (req, res) => {
       // Req 1.1: mark the sale as cancelled (original sale is preserved).
       const updatedSale = await tx.sale.update({
         where: { id: saleId },
-        data: { status: "Cancelada" },
+        // syncStatus "pendiente": si la venta ya se había enviado a la tienda online,
+        // se vuelve a sincronizar para que allá quede como Cancelada.
+        data: { status: "Cancelada", syncStatus: "pendiente" },
         include: { details: { include: { product: true } } },
       });
 
@@ -522,8 +543,26 @@ export const returnSale = async (req, res) => {
 
     // La SALIDA de efectivo de la caja ocurre SOLO si se devuelve en efectivo.
     // Transferencia / none / vacío → no toca la caja (cashPortion = 0).
+    // Ventas cobradas sin efectivo (tarjeta, transferencia, monedero, regalo):
+    // no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.
+    if (
+      isNonCashPayment(sale.paymentMethod, sale.total) &&
+      (normalizedRefund === "efectivo" || normalizedRefund === "transferencia")
+    ) {
+      return res.status(400).json({
+        error:
+          "Esta venta no se cobró en efectivo: no se devuelve dinero. Usa \"Sin devolución\" (cambio de mercancía).",
+        field: "refundMethod",
+      });
+    }
+    // En un mixto, el efectivo devuelto no puede superar la parte cobrada en efectivo.
+    const saleBreakdown = paymentBreakdown(sale.paymentMethod, sale.total);
     const cashPortion =
-      normalizedRefund === "efectivo" ? returnedSubtotalSum : 0;
+      normalizedRefund === "efectivo"
+        ? saleBreakdown.isMixed
+          ? Math.min(returnedSubtotalSum, saleBreakdown.cash)
+          : returnedSubtotalSum
+        : 0;
     const requiresCashRefund = cashPortion > 0;
 
     // Resolve the OPEN shift for the register where the return happens.

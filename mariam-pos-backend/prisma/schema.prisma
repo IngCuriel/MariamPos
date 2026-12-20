@@ -35,6 +35,9 @@ model Product {
 
   // 🆕 NUEVO: Identificador de Kit/Combo
   isKit Boolean @default(false) // Si es true, es un kit/combo
+  // Producto muy frecuente: aparece en el carrusel de acceso rápido de la pantalla
+  // de ventas. Solo es una preferencia local del POS (no se usa en la tienda online).
+  isFrequent Boolean @default(false)
 
   categoryId String
   category   Category @relation(fields: [categoryId], references: [id])
@@ -433,6 +436,7 @@ model CashRegisterShift {
   totalCash     Float @default(0) // Total en efectivo
   totalCard     Float @default(0) // Total en tarjeta
   totalTransfer Float @default(0) // Total en transferencia
+  totalWallet   Float @default(0) // Total en monedero electrónico (no es efectivo)
   totalOther    Float @default(0) // Otros métodos
 
   // Estado

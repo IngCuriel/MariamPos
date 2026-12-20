@@ -1,4 +1,6 @@
 import express from "express";
+import { getClientSalesReport, getClientSalesDetail } from "../controllers/clientSalesReportController.js";
+import { getProductSalesReport, getProductSalesDetail } from "../controllers/productSalesReportController.js";
  import { createSales, getSales, getSalesById, getSalesByDateRange, getSalesSummary, getDailySales, getTopProducts, getSalesByPaymentMethod, getSalesByCategory, getTopProductsByCategory, getSalesByDepartment, getSalesByClient, updateSalePaymentMethod} from "../controllers/salesController.js";
 const router = express.Router();
 
@@ -12,6 +14,10 @@ router.get("/by-category", getSalesByCategory)
 router.get("/top-products-by-category", getTopProductsByCategory)
 router.get("/by-department", getSalesByDepartment)
 router.get("/by-client", getSalesByClient)
+router.get("/by-client/report", getClientSalesReport)
+router.get("/by-client/detail", getClientSalesDetail)
+router.get("/by-product/report", getProductSalesReport)
+router.get("/by-product/detail", getProductSalesDetail)
 
 // 🟢 Rutas generales después
 router.get("/", getSales);

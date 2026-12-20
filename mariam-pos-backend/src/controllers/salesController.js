@@ -1,4 +1,12 @@
 import prisma from "../utils/prisma.js";
+import { findCurrentOpenShift, ACTIVE_SALE_WHERE } from "../utils/shifts.js";
+import {
+  paymentBreakdown,
+  buildMixedPaymentMethod,
+  isGeneralPublicName,
+  PAYMENT_METHOD_TRANSFER,
+  PAYMENT_METHOD_WALLET,
+} from "../utils/paymentMethods.js";
 import { markPendingSalePaid } from "./pendingSalesController.js";
 
 /**
@@ -87,13 +95,9 @@ export const createSales = async (req, res) => {
     // Buscar turno activo para esta caja (si existe)
     let shiftId = null;
     if (branch && cashRegister) {
-      const activeShift = await prisma.cashRegisterShift.findFirst({
-        where: {
-          branch,
-          cashRegister,
-          status: "OPEN",
-        },
-      });
+      // Mismo criterio que la pantalla de turno y las devoluciones: el turno
+      // abierto más reciente (ver utils/shifts.js).
+      const activeShift = await findCurrentOpenShift(prisma, branch, cashRegister);
       if (activeShift) {
         shiftId = activeShift.id;
       }
@@ -171,47 +175,51 @@ export const createSales = async (req, res) => {
 const SIMPLE_PAYMENT_METHODS = {
   efectivo: "Efectivo",
   tarjeta: "Tarjeta",
-  transferencia: "Transferencia",
+  transferencia: PAYMENT_METHOD_TRANSFER,
+  monedero: PAYMENT_METHOD_WALLET,
   regalo: "Regalo",
 };
 
 /**
- * Corrige el método de pago de una venta (solo métodos simples).
+ * Corrige el método de pago de una venta.
  *
- * Caso de uso: la venta se cobró con tarjeta/transferencia pero quedó
- * registrada como efectivo (o viceversa). Como los totales del turno se
- * RECALCULAN dinámicamente desde `shift.sales` (ver getShiftSummary/closeShift),
- * basta con actualizar `Sale.paymentMethod`: el corte se reajusta solo.
+ * Caso de uso: la venta se cobró con un método pero quedó registrada con otro.
+ * Como los totales del turno se RECALCULAN desde `shift.sales`
+ * (getShiftSummary/closeShift), basta con actualizar `Sale.paymentMethod`.
  *
+ * Body: { paymentMethod, paymentReference?, mixedParts?, clientName? }
  * Reglas:
  * - La venta debe existir (404) y no estar "Cancelada" (409).
- * - El nuevo método debe ser efectivo | tarjeta | transferencia (400).
- * - El turno asociado a la venta debe estar OPEN; si está cerrado/cancelado o
- *   la venta no tiene turno, se rechaza (409) para no alterar un corte ya hecho.
- * - No se permite corregir ventas con pago mixto por esta vía (400), porque
- *   requiere editar montos por porción (fuera de alcance).
+ * - Su turno debe estar OPEN (409), para no alterar un corte ya hecho.
+ * - No aplica a ventas con crédito (409): cambiar el método descuadraría el fiado.
+ * - Método: efectivo | tarjeta | transferencia | monedero | regalo | mixto (400).
+ * - Mixto: `mixedParts` { cash, card, transfer, wallet } ≥ 0 que sumen el total.
+ * - Regalo: requiere un cliente distinto de "Público en General" (de `clientName`
+ *   o el que ya tenga la venta); se guarda en la venta.
+ * - `paymentReference` es opcional (solo para métodos sin efectivo).
  */
 export const updateSalePaymentMethod = async (req, res) => {
   try {
     const saleId = parseInt(req.params.id, 10);
-    const { paymentMethod } = req.body ?? {};
+    const { paymentMethod, paymentReference, mixedParts, clientName } = req.body ?? {};
 
     if (!Number.isInteger(saleId)) {
       return res.status(400).json({ error: "Id de venta inválido" });
     }
 
     const key = String(paymentMethod || "").trim().toLowerCase();
-    const normalized = SIMPLE_PAYMENT_METHODS[key];
-    if (!normalized) {
+    if (key !== "mixto" && !SIMPLE_PAYMENT_METHODS[key]) {
       return res.status(400).json({
         error:
-          "Método de pago inválido. Usa efectivo, tarjeta, transferencia o regalo.",
+          "Método de pago inválido. Usa efectivo, tarjeta, transferencia, monedero, mixto o regalo.",
       });
     }
 
+    const reference = String(paymentReference ?? "").trim();
+
     const sale = await prisma.sale.findUnique({
       where: { id: saleId },
-      include: { shift: true },
+      include: { shift: true, credit: true },
     });
 
     if (!sale) {
@@ -224,14 +232,6 @@ export const updateSalePaymentMethod = async (req, res) => {
         .json({ error: "No se puede modificar una venta cancelada" });
     }
 
-    // No corregir pagos mixtos por esta vía (requiere editar montos).
-    if ((sale.paymentMethod || "").toLowerCase().includes("mixto")) {
-      return res.status(400).json({
-        error:
-          "No se puede corregir un pago mixto desde aquí. Edita los montos por porción.",
-      });
-    }
-
     // Solo turnos abiertos: cambiar el método reacomoda el corte del turno.
     if (!sale.shift || sale.shift.status !== "OPEN") {
       return res.status(409).json({
@@ -240,9 +240,58 @@ export const updateSalePaymentMethod = async (req, res) => {
       });
     }
 
+    if (sale.credit) {
+      return res.status(409).json({
+        error:
+          "Esta venta tiene un crédito (fiado) registrado; no se puede cambiar su método de pago.",
+      });
+    }
+
+    const total = sale.total || 0;
+    let newMethod;
+    if (key === "mixto") {
+      const parts = {
+        cash: Number(mixedParts?.cash) || 0,
+        card: Number(mixedParts?.card) || 0,
+        transfer: Number(mixedParts?.transfer) || 0,
+        wallet: Number(mixedParts?.wallet) || 0,
+      };
+      const values = Object.values(parts);
+      if (values.some((v) => !Number.isFinite(v) || v < 0)) {
+        return res.status(400).json({ error: "Los montos del pago mixto no pueden ser negativos." });
+      }
+      const sum = values.reduce((acc, v) => acc + v, 0);
+      if (values.filter((v) => v > 0).length === 0 || Math.abs(sum - total) > 0.01) {
+        return res.status(400).json({
+          error: `Los montos del pago mixto deben sumar el total de la venta ($${total.toFixed(2)}).`,
+        });
+      }
+      newMethod = buildMixedPaymentMethod(parts);
+    } else {
+      newMethod = SIMPLE_PAYMENT_METHODS[key];
+    }
+
+    // Regalo: debe quedar ligado a un cliente identificado.
+    const requestedClient = String(clientName ?? "").trim();
+    const finalClientName = requestedClient || sale.clientName || "";
+    if (key === "regalo" && isGeneralPublicName(finalClientName)) {
+      return res.status(400).json({
+        error: "Para registrar un regalo selecciona un cliente distinto de Público en General.",
+        field: "clientName",
+      });
+    }
+
+    const keepsReference = key !== "efectivo" && key !== "regalo";
     const updated = await prisma.sale.update({
       where: { id: saleId },
-      data: { paymentMethod: normalized },
+      data: {
+        paymentMethod: newMethod,
+        // Efectivo/regalo no llevan referencia; los demás, la capturada (opcional).
+        paymentReference: keepsReference && reference ? reference : null,
+        // El total ya no se cobró con el método anterior: recibido = total, sin cambio.
+        amountReceived: total,
+        ...(requestedClient ? { clientName: requestedClient } : {}),
+      },
       include: { details: { include: { product: true } } },
     });
 
@@ -348,7 +397,7 @@ export const getSalesSummary = async (req, res) => {
   }
 
   // Excluir ventas canceladas del resumen (Req 8.4)
-  where.status = { not: "Cancelada" };
+  Object.assign(where, ACTIVE_SALE_WHERE);
 
   try {
     // Conteo: solo ventas no canceladas
@@ -420,7 +469,7 @@ export const getDailySales = async (req, res) => {
     // Excluir ventas canceladas del reporte diario (Req 8.4).
     // En Prisma, `status: { not: "Cancelada" }` conserva las ventas con
     // status null o "Pagado" (equivalente a `status IS NULL OR status <> 'Cancelada'`).
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     // Se reemplaza el $queryRaw (que sumaba Sale.total y no reflejaba
     // devoluciones parciales) por findMany + agrupación en JS, para calcular
@@ -496,7 +545,7 @@ export const getTopProducts = async (req, res) => {
     // Filtrar por la venta asociada: excluir ventas canceladas (Req 8.3)
     // y aplicar el filtro de caja si se especifica.
     detailWhere.sale = {
-      status: { not: "Cancelada" },
+      ...ACTIVE_SALE_WHERE,
       ...(cashRegister ? { cashRegister } : {}),
     };
 
@@ -588,7 +637,7 @@ export const getSalesByPaymentMethod = async (req, res) => {
     }
 
     // Excluir ventas canceladas por consistencia del ingreso neto (Req 8.6)
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     // Obtener todas las ventas para poder agrupar los mixtos manualmente
     const sales = await prisma.sale.findMany({
@@ -599,32 +648,25 @@ export const getSalesByPaymentMethod = async (req, res) => {
       }
     });
 
-    // Agrupar manualmente para unificar los pagos mixtos
+    // Agrupar por método; los pagos mixtos se reparten entre sus partes
+    // (efectivo / tarjeta / transferencia).
     const methodMap = new Map();
-    
-    sales.forEach(sale => {
-      const method = sale.paymentMethod || 'Sin método';
-      const methodLower = method.toLowerCase();
-      
-      // Detectar si es un pago mixto
-      let normalizedMethod = method;
-      if (methodLower.includes('mixto')) {
-        normalizedMethod = 'Mixto';
-      } else {
-        // Normalizar otros métodos comunes
-        if (methodLower.includes('efectivo') && !methodLower.includes('mixto')) {
-          normalizedMethod = 'Efectivo';
-        } else if (methodLower.includes('tarjeta') && !methodLower.includes('mixto')) {
-          normalizedMethod = 'Tarjeta';
-        } else if (methodLower.includes('regalo')) {
-          normalizedMethod = 'Regalo';
-        }
-      }
-      
-      // Agregar o actualizar el total
-      const current = methodMap.get(normalizedMethod) || { paymentMethod: normalizedMethod, _sum: { total: 0 } };
-      current._sum.total += sale.total || 0;
-      methodMap.set(normalizedMethod, current);
+    const addToMethod = (name, amount) => {
+      if (amount <= 0) return;
+      const current = methodMap.get(name) || { paymentMethod: name, _sum: { total: 0 } };
+      current._sum.total += amount;
+      methodMap.set(name, current);
+    };
+
+    sales.forEach((sale) => {
+      const b = paymentBreakdown(sale.paymentMethod, sale.total);
+      addToMethod("Efectivo", b.cash);
+      addToMethod("Tarjeta", b.card);
+      addToMethod(PAYMENT_METHOD_TRANSFER, b.transfer);
+      addToMethod(PAYMENT_METHOD_WALLET, b.wallet);
+      addToMethod("Regalo", b.gift);
+      // Métodos no reconocidos: se conservan con su texto original.
+      if (b.other > 0) addToMethod(sale.paymentMethod || "Sin método", b.other);
     });
 
     // Convertir a array y ordenar por total descendente
@@ -671,7 +713,7 @@ export const getSalesByCategory = async (req, res) => {
     }
 
     // Excluir ventas canceladas (Req 8.1)
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     const sales = await prisma.sale.findMany({
       where,
@@ -746,7 +788,7 @@ export const getTopProductsByCategory = async (req, res) => {
     if (cashRegister) {
       where.cashRegister = cashRegister;
     }
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     const sales = await prisma.sale.findMany({
       where,
@@ -840,7 +882,7 @@ export const getSalesByDepartment = async (req, res) => {
     }
 
     // Excluir ventas canceladas (Req 8.2)
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     const sales = await prisma.sale.findMany({
       where,
@@ -943,7 +985,7 @@ export const getSalesByClient = async (req, res) => {
     }
 
     // Excluir ventas canceladas por coherencia del ingreso neto (Req 8.6)
-    where.status = { not: "Cancelada" };
+    Object.assign(where, ACTIVE_SALE_WHERE);
 
     const salesByClient = await prisma.sale.groupBy({
       by: ['clientName'],

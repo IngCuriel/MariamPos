@@ -1,4 +1,31 @@
 import prisma from "../utils/prisma.js";
+import { runExclusive } from "../utils/keyedMutex.js";
+import {
+  findCurrentOpenShift,
+  computePaymentTotals,
+  isCancelledSale,
+  ACTIVE_SALE_WHERE,
+} from "../utils/shifts.js";
+import { paymentBreakdown } from "../utils/paymentMethods.js";
+
+// Ventana en la que una petición de apertura idéntica a un turno recién creado
+// se considera una repetición (doble envío) y no un intento nuevo.
+const OPEN_REPLAY_WINDOW_MS = 10_000;
+
+/**
+ * ¿Esta petición de apertura repite la que acaba de crear `shift`?
+ * Solo si es el mismo cajero, el mismo fondo inicial y se abrió hace segundos.
+ * Otro cajero (o un fondo distinto) sobre una caja ya abierta SÍ es un error.
+ */
+function isReplayOfSameOpen(shift, cashierName, initialCashValue) {
+  const ageMs = Date.now() - new Date(shift.startTime).getTime();
+  return (
+    ageMs >= 0 &&
+    ageMs <= OPEN_REPLAY_WINDOW_MS &&
+    (shift.cashierName ?? null) === (cashierName || null) &&
+    Number(shift.initialCash) === initialCashValue
+  );
+}
 
 // ============================================================
 // 📌 ABRIR TURNO DE CAJA
@@ -14,38 +41,48 @@ export const openShift = async (req, res) => {
       });
     }
 
-    // Verificar si ya hay un turno abierto para esta caja
-    const activeShift = await prisma.cashRegisterShift.findFirst({
-      where: {
-        branch,
-        cashRegister,
-        status: "OPEN",
-      },
+    const initialCashValue = parseFloat(initialCash) || 0;
+
+    // "Verificar si hay turno abierto" y "crear turno" deben ser UNA sola
+    // operación por caja. Antes eran dos pasos sueltos: dos peticiones casi
+    // simultáneas (p. ej. un doble Enter) pasaban ambas la verificación y se
+    // creaban dos turnos abiertos. Con el candado, la segunda espera a que la
+    // primera termine y entonces SÍ ve el turno ya creado.
+    const outcome = await runExclusive(`${branch}|${cashRegister}`, async () => {
+      const activeShift = await findCurrentOpenShift(prisma, branch, cashRegister);
+      if (activeShift) return { created: false, shift: activeShift };
+
+      // Generar número de turno único
+      const shiftNumber = `T-${branch}-${cashRegister}-${Date.now()}`;
+
+      // Crear nuevo turno
+      const shift = await prisma.cashRegisterShift.create({
+        data: {
+          shiftNumber,
+          branch,
+          cashRegister,
+          cashierName: cashierName || null,
+          initialCash: initialCashValue,
+          status: "OPEN",
+        },
+      });
+      return { created: true, shift };
     });
 
-    if (activeShift) {
+    if (!outcome.created) {
+      // Repetición de la MISMA petición (mismo cajero y fondo, recién abierto):
+      // se responde con el turno que ya existe, sin error y sin crear otro. Así
+      // un doble clic/Enter o un reintento no muestran un error falso.
+      if (isReplayOfSameOpen(outcome.shift, cashierName, initialCashValue)) {
+        return res.status(200).json(outcome.shift);
+      }
       return res.status(400).json({
         error: `Ya existe un turno abierto para ${branch} - ${cashRegister}`,
-        activeShift,
+        activeShift: outcome.shift,
       });
     }
 
-    // Generar número de turno único
-    const shiftNumber = `T-${branch}-${cashRegister}-${Date.now()}`;
-
-    // Crear nuevo turno
-    const shift = await prisma.cashRegisterShift.create({
-      data: {
-        shiftNumber,
-        branch,
-        cashRegister,
-        cashierName: cashierName || null,
-        initialCash: parseFloat(initialCash) || 0,
-        status: "OPEN",
-      },
-    });
-
-    res.status(201).json(shift);
+    res.status(201).json(outcome.shift);
   } catch (error) {
     console.error("Error al abrir turno:", error);
     res.status(500).json({ error: "Error al abrir turno de caja" });
@@ -85,46 +122,19 @@ export const closeShift = async (req, res) => {
       });
     }
 
-    // Calcular totales por método de pago desde las ventas
-    const sales = shift.sales;
-    let totalCash = 0;
-    let totalCard = 0;
-    let totalTransfer = 0;
-    let totalOther = 0;
-
-    sales.forEach((sale) => {
-      const amount = sale.total || 0;
-      const method = (sale.paymentMethod || "").toLowerCase();
-
-      // Detectar pago mixto
-      if (method.includes("mixto")) {
-        // Extraer montos de efectivo y tarjeta del string
-        // Formato: "Mixto (Efectivo: $X, Tarjeta: $Y)"
-        const cashMatch = method.match(/efectivo[:\s]*\$?([\d.]+)/i);
-        const cardMatch = method.match(/tarjeta[:\s]*\$?([\d.]+)/i);
-        
-        const cashAmount = cashMatch ? parseFloat(cashMatch[1]) : 0;
-        const cardAmount = cardMatch ? parseFloat(cardMatch[1]) : 0;
-        
-        totalCash += cashAmount;
-        totalCard += cardAmount;
-      } else if (method.includes("efectivo") || method === "cash") {
-        totalCash += amount;
-      } else if (method.includes("tarjeta") || method.includes("card")) {
-        totalCard += amount;
-      } else if (
-        method.includes("transferencia") ||
-        method.includes("transfer")
-      ) {
-        totalTransfer += amount;
-      } else if (method.includes("regalo")) {
-        // Los regalos NO se suman a totalCash ni a expectedCash
-        // Se cuentan en totalOther pero con etiqueta "Regalo"
-        totalOther += amount;
-      } else {
-        totalOther += amount;
-      }
-    });
+    // Ventas canceladas: no suman en los totales por método de pago, pero su
+    // efectivo se conserva aparte para el efectivo esperado (ver más abajo).
+    const allSales = shift.sales;
+    const sales = allSales.filter((sale) => !isCancelledSale(sale));
+    const paid = computePaymentTotals(sales);
+    const totalCash = paid.cash;
+    const totalCard = paid.card;
+    const totalTransfer = paid.transfer;
+    const totalOther = paid.other;
+    const totalWallet = paid.wallet;
+    const cancelledSalesCash = computePaymentTotals(
+      allSales.filter(isCancelledSale)
+    ).cash;
 
     // Calcular movimientos de efectivo (entradas y salidas)
     let totalCashMovements = 0;
@@ -137,7 +147,9 @@ export const closeShift = async (req, res) => {
     });
 
     // Obtener IDs de las ventas del turno
-    const saleIds = sales.map(sale => sale.id);
+    // Créditos: se buscan sobre TODAS las ventas del turno (incluye canceladas) para
+    // no cambiar la mecánica del efectivo esperado.
+    const saleIds = allSales.map(sale => sale.id);
 
     // Obtener créditos generados durante el turno (ventas del turno que tienen crédito)
     const creditsGenerated = await prisma.clientCredit.findMany({
@@ -194,7 +206,9 @@ export const closeShift = async (req, res) => {
     // Calcular efectivo esperado (fondo inicial + ventas en efectivo + movimientos + abonos en efectivo)
     // Calcular efectivo esperado: Fondo + Ventas efectivo + Movimientos + Abonos efectivo - Créditos generados
     // Los créditos se restan porque representan dinero que NO se recibió en efectivo
-    const expectedCash = shift.initialCash + totalCash + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated;
+    // El efectivo de ventas canceladas se suma porque ese dinero entró a la caja; si se
+    // devolvió en efectivo, la SALIDA registrada en movimientos lo compensa.
+    const expectedCash = shift.initialCash + totalCash + cancelledSalesCash + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated;
 
     // Calcular diferencia
     const difference = parseFloat(finalCash) - expectedCash;
@@ -210,6 +224,7 @@ export const closeShift = async (req, res) => {
         totalCash,
         totalCard,
         totalTransfer,
+        totalWallet,
         totalOther,
         status: "CLOSED",
         notes: notes || null,
@@ -251,18 +266,15 @@ export const getActiveShift = async (req, res) => {
       });
     }
 
-    const shift = await prisma.cashRegisterShift.findFirst({
-      where: {
-        branch,
-        cashRegister,
-        status: "OPEN",
-      },
+    // Mismo criterio que ventas y devoluciones (turno abierto más reciente).
+    const shift = await findCurrentOpenShift(prisma, branch, cashRegister, {
       include: {
         sales: {
           select: {
             id: true,
             total: true,
             paymentMethod: true,
+            status: true,
             createdAt: true,
           },
         },
@@ -276,53 +288,25 @@ export const getActiveShift = async (req, res) => {
           },
         },
       },
-      orderBy: {
-        startTime: "desc",
-      },
     });
 
     if (!shift) {
       return res.status(404).json({ error: "No hay turno activo" });
     }
 
-    // Calcular totales actualizados
-    let totalCash = 0;
-    let totalCard = 0;
-    let totalTransfer = 0;
-    let totalOther = 0;
-
-    shift.sales.forEach((sale) => {
-      const amount = sale.total || 0;
-      const method = (sale.paymentMethod || "").toLowerCase();
-
-      // Detectar pago mixto
-      if (method.includes("mixto")) {
-        // Extraer montos de efectivo y tarjeta del string
-        const cashMatch = method.match(/efectivo[:\s]*\$?([\d.]+)/i);
-        const cardMatch = method.match(/tarjeta[:\s]*\$?([\d.]+)/i);
-        
-        const cashAmount = cashMatch ? parseFloat(cashMatch[1]) : 0;
-        const cardAmount = cardMatch ? parseFloat(cardMatch[1]) : 0;
-        
-        totalCash += cashAmount;
-        totalCard += cardAmount;
-      } else if (method.includes("efectivo") || method === "cash") {
-        totalCash += amount;
-      } else if (method.includes("tarjeta") || method.includes("card")) {
-        totalCard += amount;
-      } else if (
-        method.includes("transferencia") ||
-        method.includes("transfer")
-      ) {
-        totalTransfer += amount;
-      } else if (method.includes("regalo")) {
-        // Los regalos NO se suman a totalCash ni a expectedCash
-        // Se cuentan en totalOther pero con etiqueta "Regalo"
-        totalOther += amount;
-      } else {
-        totalOther += amount;
-      }
-    });
+    // Ventas canceladas: fuera de los totales mostrados; su efectivo va aparte
+    // (cancelledSalesCash) porque la devolución en efectivo queda como SALIDA.
+    const allSales = shift.sales;
+    const validSales = allSales.filter((sale) => !isCancelledSale(sale));
+    const paid = computePaymentTotals(validSales);
+    const totalCash = paid.cash;
+    const totalCard = paid.card;
+    const totalTransfer = paid.transfer;
+    const totalOther = paid.other;
+    const totalWallet = paid.wallet;
+    const cancelledSalesCash = computePaymentTotals(
+      allSales.filter(isCancelledSale)
+    ).cash;
 
     // Calcular movimientos de efectivo (entradas y salidas)
     let totalCashMovements = 0;
@@ -335,7 +319,7 @@ export const getActiveShift = async (req, res) => {
     });
 
     // Obtener IDs de las ventas del turno
-    const saleIds = shift.sales.map(sale => sale.id);
+    const saleIds = allSales.map(sale => sale.id);
 
     // Obtener créditos generados durante el turno
     const creditsGenerated = await prisma.clientCredit.findMany({
@@ -383,13 +367,18 @@ export const getActiveShift = async (req, res) => {
     // El efectivo esperado incluye: fondo inicial + ventas en efectivo + movimientos + abonos en efectivo
     const shiftWithTotals = {
       ...shift,
+      // Solo ventas no canceladas (el front las usa para separar regalo/otros).
+      sales: validSales,
       totalCash,
       totalCard,
       totalTransfer,
+      totalWallet,
       totalOther,
+      // Efectivo de ventas canceladas: entra al efectivo esperado (compensa la SALIDA).
+      cancelledSalesCash,
       // Calcular efectivo esperado restando créditos generados
       // Los créditos se restan porque representan dinero que NO se recibió en efectivo
-      expectedCash: shift.initialCash + totalCash + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated,
+      expectedCash: shift.initialCash + totalCash + cancelledSalesCash + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated,
       creditsInfo: {
         totalCreditsGenerated,
         totalCreditPaymentsCash,
@@ -433,6 +422,7 @@ export const getAllOpenShifts = async (req, res) => {
       where,
       include: {
         sales: {
+          where: ACTIVE_SALE_WHERE,
           select: {
             id: true,
             total: true,
@@ -473,6 +463,7 @@ export const getShiftById = async (req, res) => {
       where: { id: parseInt(id) },
       include: {
         sales: {
+          where: ACTIVE_SALE_WHERE,
           include: {
             details: {
               include: {
@@ -536,6 +527,7 @@ export const getShiftsByDateRange = async (req, res) => {
       where,
       include: {
         sales: {
+          where: ACTIVE_SALE_WHERE,
           select: {
             id: true,
             total: true,
@@ -583,65 +575,34 @@ export const getShiftSummary = async (req, res) => {
     }
 
     // Calcular estadísticas
-    const totalSales = shift.sales.length;
-    const totalAmount = shift.sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+    // Las ventas canceladas se listan (salesForSummary) pero no suman en estadísticas ni totales.
+    const validSales = shift.sales.filter((sale) => !isCancelledSale(sale));
+    const cancelledSalesCash = computePaymentTotals(
+      shift.sales.filter(isCancelledSale)
+    ).cash;
+    const totalSales = validSales.length;
+    const totalAmount = validSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const averageTicket = totalSales > 0 ? totalAmount / totalSales : 0;
 
     // Desglose por método de pago
     // Usar claves normalizadas en minúsculas para consistencia
+    // Claves en minúsculas: efectivo, tarjeta, transferencia, monedero, regalo, otros.
+    // Un pago mixto suma una venta en cada parte que tenga monto.
     const paymentMethods = {};
-    shift.sales.forEach((sale) => {
-      const method = sale.paymentMethod || "Otros";
-      const methodLower = method.toLowerCase();
-      const saleTotal = sale.total || 0;
-      
-      // Para pagos mixtos, crear entradas separadas para efectivo y tarjeta
-      if (methodLower.includes("mixto")) {
-        const cashMatch = method.match(/efectivo[:\s]*\$?([\d.]+)/i);
-        const cardMatch = method.match(/tarjeta[:\s]*\$?([\d.]+)/i);
-        
-        const cashAmount = cashMatch ? parseFloat(cashMatch[1]) : 0;
-        const cardAmount = cardMatch ? parseFloat(cardMatch[1]) : 0;
-        
-        // Agregar a efectivo (siempre en minúscula)
-        if (!paymentMethods["efectivo"]) {
-          paymentMethods["efectivo"] = { count: 0, total: 0 };
-        }
-        paymentMethods["efectivo"].count += 1;
-        paymentMethods["efectivo"].total += cashAmount;
-        
-        // Agregar a tarjeta (siempre en minúscula)
-        if (!paymentMethods["tarjeta"]) {
-          paymentMethods["tarjeta"] = { count: 0, total: 0 };
-        }
-        paymentMethods["tarjeta"].count += 1;
-        paymentMethods["tarjeta"].total += cardAmount;
-      } else if (methodLower.includes("regalo")) {
-        // Normalizar regalo (siempre en minúscula)
-        if (!paymentMethods["regalo"]) {
-          paymentMethods["regalo"] = { count: 0, total: 0 };
-        }
-        paymentMethods["regalo"].count += 1;
-        paymentMethods["regalo"].total += saleTotal;
-      } else {
-        // Para otros métodos, normalizar a minúsculas para consistencia
-        let normalizedMethod;
-        if (methodLower.includes("efectivo") || methodLower === "cash") {
-          normalizedMethod = "efectivo";
-        } else if (methodLower.includes("tarjeta") || methodLower.includes("card")) {
-          normalizedMethod = "tarjeta";
-        } else if (methodLower.includes("transferencia") || methodLower.includes("transfer")) {
-          normalizedMethod = "transferencia";
-        } else {
-          normalizedMethod = "otros";
-        }
-        
-        if (!paymentMethods[normalizedMethod]) {
-          paymentMethods[normalizedMethod] = { count: 0, total: 0 };
-        }
-        paymentMethods[normalizedMethod].count += 1;
-        paymentMethods[normalizedMethod].total += saleTotal;
-      }
+    const addMethod = (key, amount) => {
+      if (amount <= 0) return;
+      if (!paymentMethods[key]) paymentMethods[key] = { count: 0, total: 0 };
+      paymentMethods[key].count += 1;
+      paymentMethods[key].total += amount;
+    };
+    validSales.forEach((sale) => {
+      const b = paymentBreakdown(sale.paymentMethod, sale.total);
+      addMethod("efectivo", b.cash);
+      addMethod("tarjeta", b.card);
+      addMethod("transferencia", b.transfer);
+      addMethod("monedero", b.wallet);
+      addMethod("regalo", b.gift);
+      addMethod("otros", b.other);
     });
 
     // Calcular movimientos de efectivo
@@ -732,12 +693,14 @@ export const getShiftSummary = async (req, res) => {
     const ventasEfectivo = paymentMethods["efectivo"]?.total || 0;
     const ventasTarjeta = paymentMethods["tarjeta"]?.total || 0;
     const ventasTransferencia = paymentMethods["transferencia"]?.total || 0;
+    const ventasMonedero = paymentMethods["monedero"]?.total || 0;
     const ventasOtros = (paymentMethods["otros"]?.total || 0) + (paymentMethods["regalo"]?.total || 0);
 
     // Calcular efectivo esperado (incluye movimientos, abonos en efectivo y resta créditos generados)
     // Los créditos se restan porque representan dinero que NO se recibió en efectivo
     // Siempre calcular basándose en valores actuales, no en valores almacenados
-    const calculatedExpectedCash = shift.initialCash + ventasEfectivo + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated;
+    // + efectivo de ventas canceladas: ese dinero entró a caja; la SALIDA de la devolución lo compensa.
+    const calculatedExpectedCash = shift.initialCash + ventasEfectivo + cancelledSalesCash + totalCashMovements + totalCreditPaymentsCash - totalCreditsGenerated;
 
     // Preparar ventas para el resumen (solo campos necesarios)
     const salesForSummary = shift.sales.map(sale => ({
@@ -770,7 +733,9 @@ export const getShiftSummary = async (req, res) => {
         totalCash: ventasEfectivo, // Suma de todas las ventas en efectivo
         totalCard: ventasTarjeta, // Suma de todas las ventas en tarjeta
         totalTransfer: ventasTransferencia, // Suma de todas las ventas en transferencia
+        totalWallet: ventasMonedero, // Suma de todas las ventas con monedero electrónico
         totalOther: ventasOtros, // Suma de otros métodos + regalos
+        cancelledSalesCash, // Efectivo de ventas canceladas (no incluido arriba)
       },
       statistics: {
         totalSales,

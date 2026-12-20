@@ -175,6 +175,7 @@ export const createProduct = async (req, res) => {
       presentations = [],   // 👈 nuevas presentaciones opcionales
       isKit = false,        // 🆕 NUEVO: Si es un kit
       kitItems = [],        // 🆕 NUEVO: Items del kit
+      isFrequent,           // Producto frecuente (carrusel de ventas), opcional
       branch                // 🔄 Sucursal del producto
     } = req.body;
 
@@ -285,6 +286,8 @@ export const createProduct = async (req, res) => {
           promoEndsAt: promoV.data.promoEndsAt,
           trackInventory: isKit ? false : trackInventory, // Forzar false si es kit
           isKit, // 🆕 NUEVO: Marcar como kit
+          // Solo se escribe si viene (booleano); si no, queda el default (false).
+          ...(typeof isFrequent === "boolean" ? { isFrequent } : {}),
           branch: branch || "Sucursal Default", // 🔄 Sucursal
           syncStatus: "pendiente" // 🔄 Marcar como pendiente de sincronización
         }
@@ -419,6 +422,7 @@ export const updateProduct = async (req, res) => {
       presentations = [],   // 👈 nuevas presentaciones
       isKit,
       kitItems = [],        // 🆕 items del kit
+      isFrequent,           // Producto frecuente (carrusel de ventas), opcional
       branch                // 🔄 Sucursal del producto
     } = req.body;
 
@@ -488,6 +492,8 @@ export const updateProduct = async (req, res) => {
           } : {}),
           trackInventory,
           isKit: isKit !== undefined ? isKit : existingProduct.isKit,  // 🆕 Actualizar isKit si viene en el request
+          // Solo se actualiza si viene (booleano); si no, se conserva el valor actual.
+          ...(typeof isFrequent === "boolean" ? { isFrequent } : {}),
           branch: branch || existingProduct.branch || "Sucursal Default", // 🔄 Actualizar sucursal
           syncStatus: "pendiente" // 🔄 Marcar como pendiente de sincronización
         }
@@ -659,7 +665,7 @@ export const deleteProduct = async (req, res) => {
 };
 
 export const filterProducts = async (req, res) => {
-  const { search = '', forSales = 'false' } = req.query;
+  const { search = '', forSales = 'false', saleType, frequent } = req.query;
   
   // Construir condiciones de búsqueda
   const whereConditions = {
@@ -669,6 +675,18 @@ export const filterProducts = async (req, res) => {
       { code: { contains: search, } },
     ],
   };
+
+  // Filtro opcional por tipo de venta (p. ej. "PrecioAbierto" para el listado de
+  // productos de precio abierto de la pantalla de ventas).
+  if (saleType) {
+    whereConditions.saleType = String(saleType);
+  }
+
+  // Filtro opcional: solo productos marcados como frecuentes (carrusel de ventas).
+  const onlyFrequent = frequent === 'true';
+  if (onlyFrequent) {
+    whereConditions.isFrequent = true;
+  }
   
   // Si es para ventas, excluir productos inactivos (status = 0)
   // status puede ser null, 0 (inactivo) o 1 (activo)
@@ -705,7 +723,9 @@ export const filterProducts = async (req, res) => {
         orderBy: { displayOrder: 'asc' }
       }
     },
-    take: 25, 
+    // La búsqueda libre se limita a 25 resultados; un listado por tipo de venta
+    // (pocos productos, p. ej. precio abierto) trae hasta 200 para mostrarlos todos.
+    take: saleType || onlyFrequent ? 200 : 25, 
     orderBy: { name: 'asc' },
   });
 
