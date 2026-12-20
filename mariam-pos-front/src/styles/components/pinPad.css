@@ -1,0 +1,69 @@
+/* Teclado numérico táctil para NIP (enmascarado). Prefijo: pinpad- */
+
+.pinpad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.pinpad-dots {
+  display: flex;
+  gap: 14px;
+  height: 22px;
+}
+
+.pinpad-dot {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #94a3b8;
+  border-radius: 50%;
+  background: transparent;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.1s ease;
+}
+
+.pinpad-dot--filled {
+  border-color: #059669;
+  background: #059669;
+  transform: scale(1.1);
+}
+
+.pinpad-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 76px);
+  gap: 10px;
+}
+
+.pinpad-key {
+  height: 56px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #0f172a;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.1s ease, transform 0.08s ease;
+}
+
+.pinpad-key:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.pinpad-key:active:not(:disabled) {
+  transform: scale(0.95);
+  background: #e2e8f0;
+}
+
+.pinpad-key:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pinpad-key--muted {
+  background: #f8fafc;
+  font-size: 1.1rem;
+  color: #64748b;
+}
