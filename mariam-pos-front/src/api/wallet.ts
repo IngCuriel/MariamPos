@@ -26,6 +26,7 @@ export type WalletErrorCode =
   | "CHARGE_NOT_FOUND"
   | "ALREADY_REFUNDED"
   | "ALREADY_REVERSED"
+  | "WALLET_RESTRICTED"
   | "UNKNOWN";
 
 /** Error con el código que devuelve la API para poder mostrar el mensaje correcto. */
@@ -169,6 +170,87 @@ export const refundWalletCharge = (input: {
       "/wallets/refund",
       input,
     );
+    return data;
+  });
+
+/* ───────────── Consulta de monederos (módulo "Monedero electrónico") ───────────── */
+
+export interface WalletHolder {
+  userId: number;
+  name: string;
+  phone: string | null;
+  /** Monedero del personal (ADMIN / SUPER_ADMIN): no se muestra saldo ni movimientos. */
+  restricted: boolean;
+  cardLast4: string;
+  isActive: boolean;
+  hasPin: boolean;
+  balance: number | null;
+  lastMovementAt: string | null;
+}
+
+export interface WalletPagination {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface WalletHolderList {
+  summary: { wallets: number; withBalance: number; totalBalance: number };
+  data: WalletHolder[];
+  pagination: WalletPagination;
+}
+
+export type WalletMovementType = "ASSIGN" | "SPEND" | "REFUND" | "REVERSAL" | "ADJUST";
+
+export interface WalletMovement {
+  id: number;
+  type: WalletMovementType;
+  amount: number;
+  balanceAfter: number;
+  reference: string | null;
+  branch: string | null;
+  cashierName: string | null;
+  saleFolio: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface WalletMovementList {
+  balance: number;
+  periodDays: number;
+  data: WalletMovement[];
+  pagination: WalletPagination;
+}
+
+/** Clientes con monedero y su saldo (paginado; el personal viene sin saldo). */
+export const listWalletHolders = (params: {
+  search?: string;
+  page?: number;
+  pageSize?: number;
+  withBalance?: boolean;
+}): Promise<WalletHolderList> =>
+  withSession(async () => {
+    const { data } = await onlineStoreClient.get<WalletHolderList>("/wallets/pos/list", {
+      params: {
+        search: params.search || undefined,
+        page: params.page ?? 1,
+        pageSize: params.pageSize ?? 20,
+        withBalance: params.withBalance ? 1 : undefined,
+      },
+    });
+    return data;
+  });
+
+/** Movimientos recientes de un monedero (por defecto los últimos 30 días). */
+export const getWalletMovements = (
+  userId: number,
+  params: { days?: number; page?: number; pageSize?: number } = {},
+): Promise<WalletMovementList> =>
+  withSession(async () => {
+    const { data } = await onlineStoreClient.get<WalletMovementList>(`/wallets/pos/${userId}/movements`, {
+      params: { days: params.days ?? 30, page: params.page ?? 1, pageSize: params.pageSize ?? 10 },
+    });
     return data;
   });
 

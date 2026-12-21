@@ -1091,7 +1091,6 @@ const PaymentModal: React.FC<PaymentModalProps> = ({
         amount={walletRequest.amount}
         branch={walletBranch}
         cashierName={cashierName}
-        client={client}
         onSuccess={(data) => {
           walletRequest.resolve(data);
           setWalletRequest(null);

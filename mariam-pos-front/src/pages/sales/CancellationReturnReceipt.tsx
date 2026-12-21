@@ -1,6 +1,8 @@
 import React from "react";
 
 import type { ReversalReceipt } from "../../types/index";
+import { describeMoney } from "../../utils/cancellationInfo";
+import { MoneyStatusBox } from "./CancellationNotice";
 
 interface CancellationReturnReceiptProps {
   receipt: ReversalReceipt;
@@ -158,13 +160,24 @@ const CancellationReturnReceipt: React.FC<CancellationReturnReceiptProps> = ({ r
             <span style={{ fontWeight: "600" }}>{totalReturnedUnits}</span>
           </div>
         )}
-        <p style={{ textAlign: "right", fontWeight: "bold", marginTop: "8px" }}>
-          Monto devuelto: ${receipt.refundedAmount.toFixed(2)}
-        </p>
-        {receipt.refundedAmount <= 0 && (
-          <p style={{ textAlign: "center", color: "#666", margin: "4px 0" }}>
-            No se devolvió efectivo
-          </p>
+        {isReturn ? (
+          <>
+            <p style={{ textAlign: "right", fontWeight: "bold", marginTop: "8px" }}>
+              Monto devuelto: ${receipt.refundedAmount.toFixed(2)}
+            </p>
+            {receipt.refundedAmount <= 0 && (
+              <p style={{ textAlign: "center", color: "#666", margin: "4px 0" }}>
+                No se devolvió efectivo
+              </p>
+            )}
+          </>
+        ) : (
+          <MoneyStatusBox
+            info={describeMoney({
+              refundMethod: receipt.refundMethod,
+              refundedAmount: receipt.refundedAmount,
+            })}
+          />
         )}
         <hr />
         <p style={{ textAlign: "center" }}>Este comprobante no es una venta.</p>

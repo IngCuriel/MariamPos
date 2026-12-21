@@ -372,6 +372,8 @@ export const getSalesByDateRange = async (req, res) => {
             shiftNumber: true,
           },
         },
+        // Datos de la cancelación (motivo, quién y qué pasó con el dinero) para el ticket.
+        cancellation: true,
       },
     });
 

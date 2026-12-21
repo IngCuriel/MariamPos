@@ -21,6 +21,7 @@ import EditKitModal from "./EditKitModal";
 import DepartmentsModal from "../../components/DepartmentsModal";
 import CodePrefixesModal from "../../components/CodePrefixesModal";
 import UnitsModal from "../../components/UnitsModal";
+import LabelPrinterModal from "../../components/LabelPrinterModal";
 import CategorySelect from "../../components/CategorySelect";
 
 import { toast } from "react-toastify";
@@ -45,6 +46,7 @@ const CatalogPage: React.FC<CatalogPageProps> = ({ onBack, onCategories, onCreat
   const [showDepartmentsModal, setShowDepartmentsModal] = useState(false); // 🏢 Modal de departamentos
   const [showCodePrefixesModal, setShowCodePrefixesModal] = useState(false); // 🏷️ Modal de prefijos de código
   const [showUnitsModal, setShowUnitsModal] = useState(false); // 📏 Modal de unidades de medida
+  const [showLabelPrinter, setShowLabelPrinter] = useState(false); // Etiquetadora de códigos de barras
   const [menuDirection, setMenuDirection] = useState<'up' | 'down'>('up'); // 🆕 Dirección del menú
   const inputRef = useRef<HTMLInputElement>(null); // 👈 referencia al input
   const actionsMenuRef = useRef<HTMLDivElement>(null); // 👈 referencia al menú desplegable
@@ -645,6 +647,17 @@ const CatalogPage: React.FC<CatalogPageProps> = ({ onBack, onCategories, onCreat
                       </button>
                       <button
                         type="button"
+                        className="catalog-menu-item catalog-menu-labels"
+                        onClick={() => {
+                          setShowLabelPrinter(true);
+                          setShowActionsMenu(false);
+                        }}
+                      >
+                        <span className="menu-icon">🖨️</span>
+                        <span className="menu-text">Etiquetadora</span>
+                      </button>
+                      <button
+                        type="button"
                         className="catalog-menu-item catalog-menu-download"
                         onClick={() => {
                           handleDownloadPDF();
@@ -830,6 +843,8 @@ const CatalogPage: React.FC<CatalogPageProps> = ({ onBack, onCategories, onCreat
         />
 
         {/* Modal catálogo de unidades de medida */}
+        <LabelPrinterModal isOpen={showLabelPrinter} onClose={() => setShowLabelPrinter(false)} />
+
         <UnitsModal
           isOpen={showUnitsModal}
           onClose={() => setShowUnitsModal(false)}

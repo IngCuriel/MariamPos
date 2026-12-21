@@ -1,6 +1,7 @@
 import React from "react";
 
 import type {Sale} from '../../types/index'
+import CancellationNotice from "./CancellationNotice";
 
 interface TicketProps { 
     sale:Sale
@@ -57,6 +58,9 @@ const Ticket: React.FC<TicketProps> = ({sale, creditAmount = 0, containerAmount 
           <span>Fecha: {dateFormat(sale.createdAt)}</span>
         </p>
         <hr />
+        {sale.status === "Cancelada" && (
+          <CancellationNotice cancellation={sale.cancellation} sale={sale} />
+        )}
       </div>
 
       {/* Lista de productos (crece para empujar el pie abajo; el scroll es del contenedor) */}

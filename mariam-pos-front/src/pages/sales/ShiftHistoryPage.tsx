@@ -19,7 +19,7 @@ import ReturnSaleModal from "./ReturnSaleModal";
 import CancellationReturnReceipt from "./CancellationReturnReceipt";
 import PaymentModal from "./PaymentModal";
 import ClientSelectionModal from "./ClientSelectionModal";
-import { buildMixedReference } from "../../utils/paymentMethods";
+import { buildMixedReference, isCashOnlyPayment } from "../../utils/paymentMethods";
 import type { ConfirmPaymentData } from "../../types/index";
 import DatePicker, { registerLocale } from "react-datepicker";
 import { es } from "date-fns/locale/es";
@@ -102,9 +102,8 @@ export default function ShiftHistoryPage({
     }
   };
 
-  // Cancelar/Devolver/Ver reversiones están desactivados por ahora (botones comentados); se conserva
-  // la lógica para reactivarlos sin reescribir.
-  void openSaleAction;
+  // Cancelar está activo solo en turnos abiertos. Devolver/Ver reversiones siguen desactivados
+  // (botones comentados); se conserva la lógica para reactivarlos sin reescribir.
   const closeSaleAction = () => {
     setActiveModal(null);
     setActionSale(null);
@@ -956,6 +955,9 @@ export default function ShiftHistoryPage({
                       )
                       .map((sale) => {
                         const isCancelled = sale.status === "Cancelada";
+                        // Solo se cancelan ventas pagadas en efectivo.
+                        const cashSale = isCashOnlyPayment(sale.paymentMethod, sale.total);
+                        const cancelBlocked = isCancelled || !cashSale;
                         const isLoadingThis = loadingSaleId === sale.id;
                         const folioLabel = sale.folio || `#${sale.id}`;
                         return (
@@ -1015,32 +1017,37 @@ export default function ShiftHistoryPage({
                                 flexWrap: "wrap",
                               }}
                             >
-                              {/* DESACTIVADO TEMPORALMENTE: Cancelar y Devolver (por ahora no se usan).
-                                  Para reactivarlos, quita este comentario.
-                              <button
-                                onClick={() => openSaleAction(sale.id, "cancel")}
-                                disabled={isCancelled || isLoadingThis}
-                                title={
-                                  isCancelled
-                                    ? "La venta ya está cancelada"
-                                    : "Cancelar venta"
-                                }
-                                style={{
-                                  padding: "6px 12px",
-                                  fontSize: "0.8rem",
-                                  fontWeight: 600,
-                                  borderRadius: "6px",
-                                  border: "1px solid #fca5a5",
-                                  backgroundColor: isCancelled ? "#f3f4f6" : "#fef2f2",
-                                  color: isCancelled ? "#9ca3af" : "#b91c1c",
-                                  cursor:
-                                    isCancelled || isLoadingThis
-                                      ? "not-allowed"
-                                      : "pointer",
-                                }}
-                              >
-                                🚫 Cancelar
-                              </button>
+                              {/* Cancelar: solo en turnos abiertos. */}
+                              {selectedShift?.status === "OPEN" && (
+                                <button
+                                  onClick={() => openSaleAction(sale.id, "cancel")}
+                                  disabled={cancelBlocked || isLoadingThis}
+                                  title={
+                                    isCancelled
+                                      ? "La venta ya está cancelada"
+                                      : !cashSale
+                                        ? "Solo se pueden cancelar ventas pagadas en efectivo"
+                                        : "Cancelar venta"
+                                  }
+                                  style={{
+                                    padding: "6px 12px",
+                                    fontSize: "0.8rem",
+                                    fontWeight: 600,
+                                    borderRadius: "6px",
+                                    border: "1px solid #fca5a5",
+                                    backgroundColor: cancelBlocked ? "#f3f4f6" : "#fef2f2",
+                                    color: cancelBlocked ? "#9ca3af" : "#b91c1c",
+                                    cursor:
+                                      cancelBlocked || isLoadingThis
+                                        ? "not-allowed"
+                                        : "pointer",
+                                  }}
+                                >
+                                  🚫 Cancelar
+                                </button>
+                              )}
+                              {/* DESACTIVADO TEMPORALMENTE: Devolver (por ahora no se usa).
+                                  Para reactivarlo, quita este comentario.
                               <button
                                 onClick={() => openSaleAction(sale.id, "return")}
                                 disabled={isCancelled || isLoadingThis}

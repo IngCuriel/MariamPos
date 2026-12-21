@@ -165,8 +165,9 @@ export const createInventoryMovement = async (req, res) => {
         newStock += quantity;
         break;
       case "SALIDA":
+        // Se permite quedar en negativo: si se vende antes de registrar la compra,
+        // el faltante queda anotado y la entrada posterior lo compensa (no se pierde).
         newStock -= quantity;
-        if (newStock < 0) newStock = 0;
         break;
       case "AJUSTE":
         newStock = quantity; // cantidad absoluta

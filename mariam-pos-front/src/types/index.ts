@@ -181,6 +181,7 @@ export interface Sale {
   onlineOrderId?: string | null; // Referencia opcional para pedidos en línea
   pendingSaleId?: number | null; // Id de la Venta_Pendiente cobrada (solo en el payload de cobro)
   paidBy?: string | null; // Cajero que cobró el folio
+  cancellation?: SaleCancellation | null; // Datos de la cancelación (solo si status = "Cancelada")
   details: SaleDetail[];
   shift?: {
     id: number;
@@ -210,8 +211,6 @@ export interface WalletChargeData {
   amount: number;
   balance: number; // Saldo restante
   owner: { userId: number; name: string; phone: string | null };
-  /** El cajero pidió ligar esta tarjeta al cliente de la venta (o crear/usar el del dueño). */
-  linkClient: boolean;
 }
 
 export interface ConfirmPaymentData {
@@ -703,6 +702,9 @@ export interface AccountPayablesSummary {
 // - "estandar": el producto regresa a existencias (si trackInventory = true).
 export type SaleReversalReasonType = 'merma' | 'estandar';
 
+// Qué pasó con el dinero al cancelar una venta.
+export type CancellationMoneyMode = 'efectivo' | 'transferencia' | 'none' | 'sin_cobro';
+
 // Bitácora de una cancelación de venta (registro de auditoría inmutable).
 export interface SaleCancellation {
   id: number;
@@ -715,6 +717,10 @@ export interface SaleCancellation {
   shiftId?: number | null; // turno activo donde se ejecutó
   cashMovementId?: number | null; // movimiento de efectivo generado (si hubo)
   refundedAmount: number; // monto devuelto en efectivo (0 si no hubo)
+  // Qué pasó con el dinero: efectivo (salió de caja) | transferencia (por fuera) |
+  // none (no se devolvió, queda en caja) | sin_cobro (capacitación/prueba: nunca entró dinero).
+  // null/undefined en cancelaciones anteriores a este campo.
+  refundMethod?: CancellationMoneyMode | null;
   createdAt: Date;
 }
 
@@ -756,6 +762,7 @@ export interface ReversalReceipt {
   reason: string;
   reasonType: SaleReversalReasonType;
   refundedAmount: number; // monto devuelto en efectivo (0 si no hubo)
+  refundMethod?: CancellationMoneyMode; // solo cancelación: qué pasó con el dinero
   lines?: Array<{ productName: string; quantity: number; subTotal: number }>; // solo devolución
 }
 
@@ -768,8 +775,9 @@ export interface CancelSaleRequest {
   cashRegister?: string; // caja donde se ejecuta (para resolver turno activo)
   // Cómo se devuelve el dinero al cliente al cancelar (lo decide la cajera):
   // "efectivo" → salida de efectivo de la caja; "transferencia" → se devuelve
-  // por fuera (no toca la caja); "none" → no se devuelve dinero.
-  refundMethod?: "efectivo" | "transferencia" | "none";
+  // por fuera (no toca la caja); "none" → no se devuelve dinero (queda en caja);
+  // "sin_cobro" → capacitación/prueba: nunca entró dinero, no cuenta en el corte.
+  refundMethod?: CancellationMoneyMode;
 }
 
 // Response de cancelación (201)

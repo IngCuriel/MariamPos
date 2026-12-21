@@ -8,7 +8,7 @@ import {
   lookupWalletByCard,
   type WalletLookup,
 } from "../../api/wallet";
-import type { Client, WalletChargeData } from "../../types/index";
+import type { WalletChargeData } from "../../types/index";
 import "../../styles/pages/sales/walletAuthModal.css";
 
 interface WalletAuthModalProps {
@@ -16,8 +16,6 @@ interface WalletAuthModalProps {
   amount: number;
   branch?: string;
   cashierName?: string;
-  /** Cliente de la venta (null = Público en General). */
-  client?: Client | null;
   onSuccess: (data: WalletChargeData) => void;
   onCancel: () => void;
 }
@@ -37,7 +35,6 @@ const WalletAuthModal: React.FC<WalletAuthModalProps> = ({
   amount,
   branch,
   cashierName,
-  client,
   onSuccess,
   onCancel,
 }) => {
@@ -48,24 +45,15 @@ const WalletAuthModal: React.FC<WalletAuthModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
-  const [linkClient, setLinkClient] = useState(true);
   const scanRef = useRef<HTMLInputElement>(null);
   // Un chargeId por intento de cobro: si hay un timeout y se reintenta, la API no cobra dos veces.
   const chargeIdRef = useRef(newChargeId());
-
-  const hasClient = !!client && client.name.trim().toLowerCase() !== "publico en general";
-  const clientLinkedElsewhere = hasClient && !!client?.onlineUserId;
-  const linkLabel = hasClient
-    ? clientLinkedElsewhere
-      ? null
-      : `Ligar esta tarjeta con ${client!.name}`
-    : "Registrar la venta a nombre del dueño de la tarjeta";
 
   const insufficient = wallet !== null && wallet.balance + 0.0001 < amount;
   const blockedReason = useMemo(() => {
     if (!wallet) return null;
     if (!wallet.isActive) return "Este monedero está desactivado.";
-    if (!wallet.hasPin) return "Este monedero aún no tiene NIP. Pide al administrador que lo defina.";
+    if (!wallet.hasPin) return "Este monedero aún no tiene NIP. El cliente puede crearlo en la app, en \"Mi monedero\".";
     if (wallet.lockedUntil) return "Monedero bloqueado temporalmente por NIP incorrecto.";
     return null;
   }, [wallet]);
@@ -132,7 +120,6 @@ const WalletAuthModal: React.FC<WalletAuthModalProps> = ({
         amount: result.amount,
         balance: result.balance,
         owner: result.owner,
-        linkClient: linkLabel !== null && linkClient,
       });
     } catch (err) {
       setPin("");
@@ -242,15 +229,6 @@ const WalletAuthModal: React.FC<WalletAuthModalProps> = ({
                   <div className="wa-error" role="alert">
                     {error}
                   </div>
-                )}
-                {linkLabel && (
-                  <label className="wa-link">
-                    <input type="checkbox" checked={linkClient} onChange={(e) => setLinkClient(e.target.checked)} />
-                    <span>{linkLabel}</span>
-                  </label>
-                )}
-                {clientLinkedElsewhere && (
-                  <p className="wa-note">Este cliente ya tiene un monedero ligado.</p>
                 )}
               </>
             )}

@@ -1040,6 +1040,11 @@ model SaleCancellation {
   cashMovementId Int? // null si no hubo salida de efectivo
   refundedAmount Float @default(0)
 
+  // Qué pasó con el dinero: "efectivo" (salió de caja) | "transferencia" (por fuera) |
+  // "none" (no se devolvió; el dinero se queda en caja) | "sin_cobro" (capacitación/prueba:
+  // nunca entró dinero, se excluye del efectivo esperado). null = registros anteriores.
+  refundMethod String?
+
   createdAt DateTime @default(now())
 
   @@index([saleId])

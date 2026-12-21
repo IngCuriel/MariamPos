@@ -37,13 +37,16 @@ export const BREAKPOINTS = {
 // ============================================================
 
 // Motivos sugeridos de cancelación (Req 3.3). Se muestran como botones de un clic.
+// Motivo de cancelación que indica una venta de prueba (nunca entró dinero real).
+export const CANCEL_REASON_TRAINING = 'Prueba / capacitación';
+
 export const CANCEL_REASONS = [
   'Error de captura',
   'Producto equivocado',
   'Cliente se arrepintió',
   'Cobro duplicado',
   'Precio incorrecto',
-  'Prueba / capacitación',
+  CANCEL_REASON_TRAINING,
 ] as const;
 
 // Motivos sugeridos de devolución (Req 3.4). Se muestran como botones de un clic.

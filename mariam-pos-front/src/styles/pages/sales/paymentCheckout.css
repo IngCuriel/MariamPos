@@ -143,12 +143,13 @@
 }
 
 .pm2-total-label {
-  font-size: 0.8rem;
-  color: #64748b;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #475569;
 }
 
 .pm2-total-value {
-  font-size: 2rem;
+  font-size: 2.4rem;
   font-weight: 800;
   line-height: 1.1;
   color: #047857;
@@ -163,7 +164,7 @@
 }
 
 .pm2-total--compact .pm2-total-value {
-  font-size: 1.5rem;
+  font-size: 1.9rem;
 }
 
 .pm2-breakdown {
@@ -171,14 +172,14 @@
   padding: 8px 14px;
   border-radius: 10px;
   background: #fffbeb;
-  font-size: 0.82rem;
+  font-size: 1.05rem;
   color: #475569;
 }
 
 .pm2-breakdown-row {
   display: flex;
   justify-content: space-between;
-  padding: 2px 0;
+  padding: 4px 0;
 }
 
 .pm2-breakdown-row--deposit {
@@ -188,9 +189,9 @@
 
 .pm2-cash-tag {
   margin-left: 6px;
-  padding: 1px 6px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 0.7rem;
+  font-size: 0.85rem;
   font-style: normal;
   background: #fef3c7;
   color: #b45309;

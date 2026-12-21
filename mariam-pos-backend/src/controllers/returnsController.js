@@ -11,7 +11,7 @@
 // atomically (all-or-nothing).
 
 import prisma from "../utils/prisma.js";
-import { findCurrentOpenShift } from "../utils/shifts.js";
+import { findCurrentOpenShift, NO_CASH_COLLECTED } from "../utils/shifts.js";
 import { isNonCashPayment, paymentBreakdown } from "../utils/paymentMethods.js";
 import {
   cashRefundAmount,
@@ -168,6 +168,7 @@ export async function applyInventoryEffect(
  * @param {string} params.reason
  * @param {"MERMA" | "ESTANDAR"} params.reasonType
  * @param {number} params.refundedAmount
+ * @param {string} [params.refundMethod] efectivo | transferencia | none | sin_cobro
  * @param {Array<{ productName: string, quantity: number, subTotal: number }> | undefined} params.lines
  * @returns {object} ReversalReceipt
  */
@@ -177,6 +178,7 @@ export function buildReversalReceipt({
   reason,
   reasonType,
   refundedAmount,
+  refundMethod,
   lines,
 }) {
   const receipt = {
@@ -190,6 +192,7 @@ export function buildReversalReceipt({
     reasonType: reasonType === REASON_TYPE_MERMA ? "merma" : "estandar",
     refundedAmount,
   };
+  if (refundMethod) receipt.refundMethod = refundMethod;
   if (lines) receipt.lines = lines;
   return receipt;
 }
@@ -221,7 +224,9 @@ export const cancelSale = async (req, res) => {
     // cobro de la venta:
     //   - "efectivo"      → se registra la SALIDA de efectivo de la caja.
     //   - "transferencia" → se devuelve por fuera; NO toca el efectivo de caja.
-    //   - "none"          → no se devuelve dinero (p. ej. error del cajero).
+    //   - "none"          → no se devuelve dinero (p. ej. error del cajero); el dinero se queda en caja.
+    //   - "sin_cobro"     → capacitación/prueba: nunca entró dinero a la caja. No genera salida
+    //                       y la venta se excluye del efectivo esperado del corte.
     // Por compatibilidad, si no viene `refundMethod` se infiere del método de
     // pago de la venta (comportamiento anterior).
     const { reason, reasonType, createdBy, refundMethod } = req.body ?? {};
@@ -268,16 +273,19 @@ export const cancelSale = async (req, res) => {
     // "none" no tocan la caja. Si `refundMethod` no viene (compatibilidad), se
     // mantiene el comportamiento anterior: deducir del método de pago.
     const normalizedRefund = String(refundMethod || "").trim().toLowerCase();
-    // Ventas cobradas sin efectivo (tarjeta, transferencia, monedero, regalo):
-    // no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.
-    if (
-      isNonCashPayment(sale.paymentMethod, sale.total) &&
-      (normalizedRefund === "efectivo" || normalizedRefund === "transferencia")
-    ) {
+    // Solo se cancelan ventas pagadas en efectivo (tarjeta, transferencia, monedero,
+    // regalo y mixtos quedan fuera). Las ventas "Pendiente" y las antiguas sin método
+    // de pago se siguen aceptando.
+    const paid = paymentBreakdown(sale.paymentMethod, sale.total);
+    const hasMethod = String(sale.paymentMethod ?? "").trim() !== "";
+    const isCashOnly =
+      !paid.isMixed &&
+      paid.cash > 0 &&
+      paid.card + paid.transfer + paid.wallet + paid.gift + paid.other === 0;
+    if (sale.status !== "Pendiente" && hasMethod && !isCashOnly) {
       return res.status(400).json({
-        error:
-          "Esta venta no se cobró en efectivo: no se devuelve dinero. Usa \"Sin devolución\" (cambio de mercancía).",
-        field: "refundMethod",
+        error: "Solo se pueden cancelar ventas pagadas en efectivo.",
+        field: "paymentMethod",
       });
     }
     let cashPortion;
@@ -292,7 +300,8 @@ export const cancelSale = async (req, res) => {
             : sale.total || 0;
     } else if (
       normalizedRefund === "transferencia" ||
-      normalizedRefund === "none"
+      normalizedRefund === "none" ||
+      normalizedRefund === NO_CASH_COLLECTED
     ) {
       cashPortion = 0;
     } else {
@@ -306,6 +315,13 @@ export const cancelSale = async (req, res) => {
             });
     }
     const requiresCashRefund = cashPortion > 0;
+    // Modo de dinero que queda en la bitácora (se muestra en el ticket). Sin `refundMethod`
+    // explícito se infiere de lo que se hizo con la caja.
+    const storedRefundMethod = ["efectivo", "transferencia", "none", NO_CASH_COLLECTED].includes(normalizedRefund)
+      ? normalizedRefund
+      : requiresCashRefund
+        ? "efectivo"
+        : "none";
 
     // Resolve the OPEN shift for the register where the cancellation happens.
     const activeShift = await resolveOpenShift(prisma, branch, cashRegister);
@@ -360,6 +376,7 @@ export const cancelSale = async (req, res) => {
           shiftId: activeShift?.id ?? null,
           cashMovementId: cashMovement?.id ?? null,
           refundedAmount: cashPortion,
+          refundMethod: storedRefundMethod,
         },
       });
 
@@ -393,6 +410,7 @@ export const cancelSale = async (req, res) => {
       reason: String(reason).trim(),
       reasonType: effectiveReasonType,
       refundedAmount: cashPortion,
+      refundMethod: storedRefundMethod,
     });
 
     return res.status(201).json({

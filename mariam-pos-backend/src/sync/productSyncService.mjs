@@ -292,7 +292,8 @@ async function syncPendingProducts(limit = BATCH_SIZE) {
         })),
         inventory: product.inventory ? {
           id: product.inventory.id,
-          currentStock: product.inventory.currentStock,
+          // La tienda online nunca recibe existencias negativas (aquí significan "vendido sin registrar compra").
+          currentStock: Math.max(0, product.inventory.currentStock),
           minStock: product.inventory.minStock,
           maxStock: product.inventory.maxStock,
           trackInventory: product.inventory.trackInventory,

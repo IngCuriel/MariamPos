@@ -21,6 +21,7 @@ import type {
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import TouchCalculator from '../../components/TouchCalculator';
+import CashCountModal, { type CashCounts } from '../../components/CashCountModal';
 import "../../styles/pages/sales/paymentModal.css";
 import "../../styles/pages/sales/shiftCloseSummary.css";
 
@@ -77,6 +78,9 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
   const [mode, setMode] = useState<ModalMode>("open");
   const [initialCash, setInitialCash] = useState<string>("");
   const [finalCash, setFinalCash] = useState<string>("");
+  // Ayuda para contar billetes y monedas (se conserva el conteo si se vuelve a abrir).
+  const [showCashCount, setShowCashCount] = useState(false);
+  const [cashCounts, setCashCounts] = useState<CashCounts>({});
   const [notes, setNotes] = useState<string>("");
   const [activeShift, setActiveShift] = useState<CashRegisterShift | null>(null);
   const [loading, setLoading] = useState(false);
@@ -807,6 +811,40 @@ const ShiftModal: React.FC<ShiftModalProps> = ({
                   🧮 Calcular
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => setShowCashCount(true)}
+                style={{
+                  width: "100%",
+                  marginTop: "8px",
+                  padding: "10px 14px",
+                  borderRadius: "8px",
+                  border: "2px dashed #10b981",
+                  background: "#ecfdf5",
+                  color: "#047857",
+                  fontSize: "0.95rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                💵 Contar billetes y monedas
+              </button>
+              {showCashCount && (
+                <CashCountModal
+                  expected={expectedCash}
+                  initialCounts={cashCounts}
+                  onClose={() => {
+                    setShowCashCount(false);
+                    inputRef.current?.focus();
+                  }}
+                  onApply={(total, counts) => {
+                    setCashCounts(counts);
+                    setFinalCash(total.toFixed(2));
+                    setShowCashCount(false);
+                    window.setTimeout(() => inputRef.current?.focus(), 0);
+                  }}
+                />
+              )}
               {difference !== null && (
                 <div style={{
                   marginTop: "10px",

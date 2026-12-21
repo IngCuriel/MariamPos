@@ -196,6 +196,9 @@ const InventoryPage: React.FC<InventoryPageProps> = ({ onBack }) => {
     if (!inv.trackInventory) {
       return { class: "stock-disabled", label: "Sin control" };
     }
+    if (inv.currentStock < 0) {
+      return { class: "stock-out", label: "En negativo" };
+    }
     if (inv.currentStock <= 0) {
       return { class: "stock-out", label: "Sin stock" };
     }
@@ -332,7 +335,13 @@ const InventoryPage: React.FC<InventoryPageProps> = ({ onBack }) => {
                           )}
                         </td>
                         <td>
-                          <span className="stock-value">{inv.currentStock}</span>
+                          <span
+                            className="stock-value"
+                            style={inv.currentStock < 0 ? { color: "#dc2626", fontWeight: 800 } : undefined}
+                            title={inv.currentStock < 0 ? "Se vendió sin existencias registradas. Registra la compra para compensarlo." : undefined}
+                          >
+                            {inv.currentStock}
+                          </span>
                           {(() => {
                             const bd = getStockBreakdown(inv);
                             return bd ? (

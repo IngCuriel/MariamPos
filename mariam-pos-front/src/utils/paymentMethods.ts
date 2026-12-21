@@ -77,6 +77,19 @@ export function isNonCashPayment(
   return b.cash <= 0 && b.other <= 0;
 }
 
+/**
+ * True when the sale was paid only in cash (the only kind that can be cancelled).
+ * Sales without a payment method (old data) are treated as cash.
+ */
+export function isCashOnlyPayment(
+  paymentMethod: string | null | undefined,
+  total: number | null | undefined,
+): boolean {
+  if (!String(paymentMethod ?? "").trim()) return true;
+  const b = paymentBreakdown(paymentMethod, total);
+  return !b.isMixed && b.cash > 0 && b.card + b.transfer + b.wallet + b.gift + b.other === 0;
+}
+
 export interface MixedParts {
   cash: number;
   card: number;

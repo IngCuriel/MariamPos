@@ -15,6 +15,7 @@ import html2canvas from "html2canvas";
 import Ticket from "./Ticket";
 import Swal from "sweetalert2";
 import { paymentBreakdown } from "../../utils/paymentMethods";
+import { cancellationNoticeHtml } from "../../utils/cancellationInfo";
 
 registerLocale("es", es); // ✅ registra el idioma español
 
@@ -309,6 +310,8 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
             </div>
           </div>
 
+          ${sale.status === "Cancelada" ? cancellationNoticeHtml(sale.cancellation, sale) : ""}
+
           <div style="display:flex; flex-wrap:wrap; gap:2px 24px; font-size:12px; margin-bottom:14px;">
             <div><strong>Cliente:</strong> ${escapeHtml(sale.clientName || "Cliente General")}</div>
             ${sale.createdBy ? `<div><strong>Cajero:</strong> ${escapeHtml(sale.createdBy)}</div>` : ""}
@@ -447,11 +450,12 @@ export default function DaySalesModal({ onClose }: DaySalesModalProps) {
                 ctx.translate(200, 50);
                 ctx.rotate(-Math.PI / 4); // Rotar 45 grados
                 ctx.globalAlpha = 0.15; // Opacidad
-                ctx.fillStyle = "#c8c8c8"; // Gris claro
-                ctx.font = "bold 60px Arial";
+                const isCancelledSale = sale.status === "Cancelada";
+                ctx.fillStyle = isCancelledSale ? "#dc2626" : "#c8c8c8"; // Rojo si está cancelada, gris si no
+                ctx.font = isCancelledSale ? "bold 50px Arial" : "bold 60px Arial";
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText("PAGADO", 0, 0);
+                ctx.fillText(isCancelledSale ? "CANCELADA" : "PAGADO", 0, 0);
                 ctx.restore();
                 
                 // Convertir canvas a imagen y agregar al PDF

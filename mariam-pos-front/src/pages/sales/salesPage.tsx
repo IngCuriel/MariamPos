@@ -57,8 +57,8 @@ import PendingSalesModal from "./PendingSalesModal";
 import OnlineSalesModal from "./OnlineSalesModal";
 import type { StoreOrder } from "../../api/onlineStoreOrders";
 import { reverseWalletCharge } from "../../api/wallet";
-import { linkOnlineClient } from "../../api/clients";
 import { playAddProductSound } from "../../utils/sound";
+import { confirmSellWithoutStock } from "../../utils/stockWarning";
 import { getContainers, type Container } from "../../api/containers";
 import { createCashMovement } from "../../api/cashRegister";
 import { createClientContainerDeposit } from "../../api/clientContainerDeposits";
@@ -560,15 +560,16 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         try {
           const inventory = await getProductInventory(product.id);
           if (inventory && inventory.currentStock < tierResult.cantidad) {
-            Swal.fire({
-              icon: "warning",
-              title: "Stock insuficiente",
-              html: `<p>Stock disponible: <strong>${inventory.currentStock}</strong></p><p>Stock requerido: <strong>${tierResult.cantidad}</strong></p>`,
-              confirmButtonText: "Entendido",
+            const proceed = await confirmSellWithoutStock({
+              productName: product.name,
+              available: inventory.currentStock,
+              required: tierResult.cantidad,
             });
-            setSearch("");
-            inputRef.current?.focus();
-            return;
+            if (!proceed) {
+              setSearch("");
+              inputRef.current?.focus();
+              return;
+            }
           }
         } catch (error) {
           console.error("Error validando stock:", error);
@@ -646,19 +647,16 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
           try {
             const inventory = await getProductInventory(product.id);
             if (inventory && inventory.currentStock < quantity) {
-              Swal.fire({
-                icon: "warning",
-                title: "Stock insuficiente",
-                html: `
-                  <p>Stock disponible: <strong>${inventory.currentStock}</strong></p>
-                  <p>Stock requerido: <strong>${quantity}</strong></p>
-                  <p>Faltan: <strong>${quantity - inventory.currentStock}</strong> unidades</p>
-                `,
-                confirmButtonText: "Entendido",
+              const proceed = await confirmSellWithoutStock({
+                productName: product.name,
+                available: inventory.currentStock,
+                required: quantity,
               });
-              setSearch("");
-              inputRef.current?.focus();
-              return;
+              if (!proceed) {
+                setSearch("");
+                inputRef.current?.focus();
+                return;
+              }
             }
           } catch (error) {
             console.error("Error validando stock:", error);
@@ -677,19 +675,16 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         try {
           const inventory = await getProductInventory(product.id);
           if (inventory && inventory.currentStock < quantity) {
-            Swal.fire({
-              icon: "warning",
-              title: "Stock insuficiente",
-              html: `
-                <p>Stock disponible: <strong>${inventory.currentStock}</strong></p>
-                <p>Stock requerido: <strong>${quantity}</strong></p>
-                <p>Faltan: <strong>${quantity - inventory.currentStock}</strong> unidades</p>
-              `,
-              confirmButtonText: "Entendido",
+            const proceed = await confirmSellWithoutStock({
+              productName: product.name,
+              available: inventory.currentStock,
+              required: quantity,
             });
-            setSearch("");
-            inputRef.current?.focus();
-            return;
+            if (!proceed) {
+              setSearch("");
+              inputRef.current?.focus();
+              return;
+            }
           }
         } catch (error) {
           console.error("Error validando stock:", error);
@@ -1140,25 +1135,13 @@ const salesPage: React.FC<SalesPageProps> = ({ onBack }) => {
         paymentMethod = PAYMENT_METHOD_WALLET;
       }
 
-      // Monedero: ligar la tarjeta con un cliente del POS (si el cajero lo pidió).
-      // Si el cliente de la venta es Público en General, se usa/crea el cliente del dueño.
+      // Monedero: si la venta no tiene un cliente elegido (Público en General),
+      // se registra a nombre del dueño del monedero. No se crea ni se liga ningún
+      // cliente del POS; si el cajero eligió un cliente, se respeta.
       let saleClientName = client;
-      if (data.walletCharge?.linkClient) {
-        try {
-          const owner = data.walletCharge.owner;
-          const { client: linked } = await linkOnlineClient({
-            onlineUserId: owner.userId,
-            clientId: selectedClient?.id,
-            name: owner.name,
-            phone: owner.phone,
-          });
-          saleClientName = linked.name;
-          setClient(linked.name);
-          setSelectedClient(linked);
-        } catch (linkError) {
-          // No bloquea la venta: el cobro ya se hizo y la venta se guarda con el cliente actual.
-          console.error("No se pudo ligar el monedero con el cliente:", linkError);
-        }
+      const walletOwnerName = data.walletCharge?.owner?.name?.trim();
+      if (walletOwnerName && client.trim().toLowerCase() === "publico en general") {
+        saleClientName = walletOwnerName;
       }
 
       // IMPORTANTE: El total de la venta es solo el subtotal de productos

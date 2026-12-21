@@ -183,6 +183,16 @@ export const DEFAULT_POS_CONFIG: POSPageConfig = {
       onClick: "onRechargesClick",
     },
     {
+      id: "wallets",
+      title: "Monedero Electrónico",
+      icon: "👛",
+      description: "Clientes con monedero y su saldo",
+      section: "online",
+      visible: true,
+      order: 3,
+      onClick: "onWalletsClick",
+    },
+    {
       id: "suppliers",
       title: "Proveedores",
       icon: "🚚",

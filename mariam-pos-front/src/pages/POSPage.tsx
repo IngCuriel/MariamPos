@@ -4,6 +4,7 @@ import Card from '../components/Card';
 import POSConfigModal from '../components/POSConfigModal';
 import OnlineStoreModal from '../components/OnlineStoreModal';
 import RechargesModal from '../components/RechargesModal';
+import WalletsModal from '../components/WalletsModal';
 import AccountsReceivableModal from '../components/AccountsReceivableModal';
 import RecoverContainersModal from '../components/RecoverContainersModal';
 import SalesByClientModal from '../components/SalesByClientModal';
@@ -66,6 +67,7 @@ const POSPage: React.FC<POSPageProps> = ({
   }, []);
   const [showOnlineStoreModal, setShowOnlineStoreModal] = useState(false);
   const [showRechargesModal, setShowRechargesModal] = useState(false);
+  const [showWalletsModal, setShowWalletsModal] = useState(false);
   const [showReceivablesModal, setShowReceivablesModal] = useState(false);
   const [showRecoverContainersModal, setShowRecoverContainersModal] = useState(false);
   const [showSalesByClientModal, setShowSalesByClientModal] = useState(false);
@@ -98,6 +100,8 @@ const POSPage: React.FC<POSPageProps> = ({
       ? () => setShowOnlineStoreModal(true)
       : undefined,
     onRechargesClick: () => setShowRechargesModal(true),
+    // El monedero vive en la tienda online: solo se ofrece si la tienda está habilitada.
+    onWalletsClick: isOnlineStoreVisible ? () => setShowWalletsModal(true) : undefined,
     onReceivablesClick: () => setShowReceivablesModal(true),
     onRecoverContainersClick: () => setShowRecoverContainersModal(true),
     onSalesByClientClick: () => setShowSalesByClientModal(true),
@@ -250,6 +254,11 @@ const POSPage: React.FC<POSPageProps> = ({
       <RechargesModal
         isOpen={showRechargesModal}
         onClose={() => setShowRechargesModal(false)}
+      />
+
+      <WalletsModal
+        isOpen={showWalletsModal}
+        onClose={() => setShowWalletsModal(false)}
       />
 
       <AccountsReceivableModal

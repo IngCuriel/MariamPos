@@ -3,9 +3,10 @@ import { IoCloseCircleOutline } from "react-icons/io5";
 import Swal from "sweetalert2";
 import ReasonPicker, { type ReasonSelection } from "./ReasonPicker";
 import { cancelSale } from "../../api/returns";
-import type { CancelSaleRequest, CancelSaleResponse, Sale } from "../../types/index";
+import type { CancelSaleRequest, CancelSaleResponse, CancellationMoneyMode, Sale } from "../../types/index";
 import "../../styles/pages/sales/paymentModal.css";
-import { extractWalletReference, isNonCashPayment, paymentBreakdown } from "../../utils/paymentMethods";
+import { extractWalletReference, paymentBreakdown } from "../../utils/paymentMethods";
+import { CANCEL_REASON_TRAINING } from "../../constants/index";
 import { refundWalletCharge, isWalletApiError } from "../../api/wallet";
 
 interface CancelSaleModalProps {
@@ -58,10 +59,12 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
   // el cliente nunca pagó, etc.). Arranca en "efectivo" como opción por defecto.
   // Ventas cobradas sin efectivo (tarjeta, transferencia, monedero, regalo):
   // no se devuelve dinero, solo "Sin devolución" (cambio de mercancía).
-  const noMoneyRefund = isNonCashPayment(sale.paymentMethod, sale.total);
-  const [refundMethod, setRefundMethod] = useState<
-    "efectivo" | "transferencia" | "none"
-  >(noMoneyRefund ? "none" : "efectivo");
+  // Solo se cancelan ventas en efectivo: la cajera decide si el dinero se devuelve
+  // ("efectivo" → sale de la caja) o no ("none" → se queda en la caja).
+  const [refundMethod, setRefundMethod] = useState<CancellationMoneyMode>("efectivo");
+  // Con el motivo "Prueba / capacitación" nunca entró dinero real: no hay nada que
+  // devolver y la venta no debe contar en el corte ("sin_cobro").
+  const isTrainingReason = selection.reason === CANCEL_REASON_TRAINING;
 
   // Destino del inventario para los productos que manejan stock:
   // "estandar" → regresa a existencias; "merma" → se da de baja (no regresa).
@@ -108,8 +111,8 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
         createdBy: createdBy ?? sale.createdBy,
         branch: sale.branch,
         cashRegister: sale.cashRegister,
-        // Cómo se devuelve el dinero: decide si sale efectivo de la caja.
-        refundMethod,
+        // Qué pasa con el dinero: decide si sale efectivo de la caja.
+        refundMethod: isTrainingReason ? "sin_cobro" : refundMethod,
       };
 
       const response = await cancelSale(sale.id, body);
@@ -306,7 +309,8 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
                 alignItems: "start",
               }}
             >
-            {/* Cómo se devuelve el dinero al cliente: decide la salida de efectivo */}
+            {/* ¿Se devuelve el dinero? Solo se cancelan ventas en efectivo; esto decide
+                si se registra una salida de efectivo de la caja. */}
             <div>
               <label
                 style={{
@@ -317,81 +321,81 @@ const CancelSaleModal: React.FC<CancelSaleModalProps> = ({
                   marginBottom: "8px",
                 }}
               >
-                ¿Cómo se devuelve el dinero al cliente?
+                ¿Se devuelve el dinero al cliente?
               </label>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                {(noMoneyRefund
-                ? [{
-                    key: "none",
-                    label: "🚫 Sin devolución (cambio de mercancía)",
-                    hint: "La venta no se cobró en efectivo: no se devuelve dinero; el cliente se lleva otra mercancía por el mismo valor.",
-                  }]
-                : [
-                  {
-                    key: "efectivo",
-                    label: "💵 Efectivo",
-                    hint: "Sale efectivo de la caja (requiere turno abierto).",
-                  },
-                  {
-                    key: "transferencia",
-                    label: "🏦 Transferencia",
-                    hint: "Se devuelve por fuera; no afecta el efectivo de la caja.",
-                  },
-                  {
-                    key: "none",
-                    label: "🚫 No se devuelve dinero",
-                    hint: "Error del cajero o el cliente no pagó; solo se cancela.",
-                  },
-                ]
-                ).map((opt) => {
-                  const active = refundMethod === opt.key;
-                  return (
-                    <label
-                      key={opt.key}
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-start",
-                        gap: "8px",
-                        padding: "8px 10px",
-                        borderRadius: "8px",
-                        border: "2px solid",
-                        borderColor: active ? "#667eea" : "#e5e7eb",
-                        backgroundColor: active ? "#eef2ff" : "white",
-                        cursor: loading ? "not-allowed" : "pointer",
-                        transition: "all 0.15s",
-                      }}
-                    >
-                      <input
-                        type="radio"
-                        name="refundMethod"
-                        checked={active}
-                        disabled={loading}
-                        onChange={() =>
-                          setRefundMethod(
-                            opt.key as "efectivo" | "transferencia" | "none"
-                          )
-                        }
-                        style={{ marginTop: "2px", accentColor: "#667eea" }}
-                      />
-                      <span>
-                        <span
-                          style={{
-                            display: "block",
-                            fontSize: "0.85rem",
-                            fontWeight: 600,
-                            color: active ? "#4338ca" : "#374151",
-                          }}
-                        >
-                          {opt.label}
+              {isTrainingReason ? (
+                <div
+                  style={{
+                    padding: "12px",
+                    borderRadius: "8px",
+                    border: "2px solid #9ca3af",
+                    backgroundColor: "#f3f4f6",
+                  }}
+                >
+                  <span style={{ display: "block", fontSize: "0.9rem", fontWeight: 700, color: "#374151" }}>
+                    🧪 Venta de prueba
+                  </span>
+                  <span style={{ fontSize: "0.78rem", color: "#6b7280" }}>
+                    No entró dinero real: no sale efectivo de la caja y la venta no cuenta en el corte.
+                  </span>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  {[
+                    {
+                      key: "efectivo",
+                      label: "💵 Sí, se devuelve",
+                      hint: `Sale $${sale.total.toFixed(2)} de la caja (requiere turno abierto).`,
+                    },
+                    {
+                      key: "none",
+                      label: "🚫 No se devuelve",
+                      hint: "El dinero se queda en la caja.",
+                    },
+                  ].map((opt) => {
+                    const active = refundMethod === opt.key;
+                    return (
+                      <label
+                        key={opt.key}
+                        style={{
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "8px",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "2px solid",
+                          borderColor: active ? "#667eea" : "#e5e7eb",
+                          backgroundColor: active ? "#eef2ff" : "white",
+                          cursor: loading ? "not-allowed" : "pointer",
+                          transition: "all 0.15s",
+                        }}
+                      >
+                        <input
+                          type="radio"
+                          name="refundMethod"
+                          checked={active}
+                          disabled={loading}
+                          onChange={() => setRefundMethod(opt.key as CancellationMoneyMode)}
+                          style={{ marginTop: "2px", accentColor: "#667eea" }}
+                        />
+                        <span>
+                          <span
+                            style={{
+                              display: "block",
+                              fontSize: "0.85rem",
+                              fontWeight: 600,
+                              color: active ? "#4338ca" : "#374151",
+                            }}
+                          >
+                            {opt.label}
+                          </span>
+                          <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>{opt.hint}</span>
                         </span>
-                        <span style={{ fontSize: "0.75rem", color: "#6b7280" }}>
-                          {opt.hint}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Columna 2: Selector de motivo (modo cancelación, Req 1.2 / 1.3).

@@ -36,6 +36,13 @@ export const ACTIVE_SALE_WHERE = {
 
 export const isCancelledSale = (sale) => sale?.status === "Cancelada";
 
+/** Modo de cancelación "sin cobro real" (capacitación o prueba): el dinero nunca entró a la caja. */
+export const NO_CASH_COLLECTED = "sin_cobro";
+
+/** Cancelación sin cobro real. Requiere cargar `cancellation` en la venta. */
+export const isUncollectedCancellation = (sale) =>
+  sale?.cancellation?.refundMethod === NO_CASH_COLLECTED;
+
 /**
  * Totales por método de pago de un arreglo de ventas (pago mixto desglosado).
  * Regalo y métodos desconocidos van en `other`; el monedero tiene su propio total.
@@ -51,4 +58,14 @@ export function computePaymentTotals(sales) {
     totals.other += b.gift + b.other;
   }
   return totals;
+}
+
+/**
+ * Efectivo de ventas canceladas que SÍ entró a la caja. Excluye las canceladas
+ * "sin cobro real" (capacitación/prueba), cuyo dinero nunca existió.
+ */
+export function cancelledCashInDrawer(sales) {
+  return computePaymentTotals(
+    sales.filter((sale) => isCancelledSale(sale) && !isUncollectedCancellation(sale))
+  ).cash;
 }

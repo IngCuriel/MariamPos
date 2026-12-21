@@ -3,6 +3,7 @@ import { runExclusive } from "../utils/keyedMutex.js";
 import {
   findCurrentOpenShift,
   computePaymentTotals,
+  cancelledCashInDrawer,
   isCancelledSale,
   ACTIVE_SALE_WHERE,
 } from "../utils/shifts.js";
@@ -107,7 +108,7 @@ export const closeShift = async (req, res) => {
     const shift = await prisma.cashRegisterShift.findUnique({
       where: { id: parseInt(id) },
       include: {
-        sales: true,
+        sales: { include: { cancellation: { select: { refundMethod: true } } } },
         cashMovements: true,
       },
     });
@@ -132,9 +133,7 @@ export const closeShift = async (req, res) => {
     const totalTransfer = paid.transfer;
     const totalOther = paid.other;
     const totalWallet = paid.wallet;
-    const cancelledSalesCash = computePaymentTotals(
-      allSales.filter(isCancelledSale)
-    ).cash;
+    const cancelledSalesCash = cancelledCashInDrawer(allSales);
 
     // Calcular movimientos de efectivo (entradas y salidas)
     let totalCashMovements = 0;
@@ -276,6 +275,7 @@ export const getActiveShift = async (req, res) => {
             paymentMethod: true,
             status: true,
             createdAt: true,
+            cancellation: { select: { refundMethod: true } },
           },
         },
         cashMovements: {
@@ -304,9 +304,7 @@ export const getActiveShift = async (req, res) => {
     const totalTransfer = paid.transfer;
     const totalOther = paid.other;
     const totalWallet = paid.wallet;
-    const cancelledSalesCash = computePaymentTotals(
-      allSales.filter(isCancelledSale)
-    ).cash;
+    const cancelledSalesCash = cancelledCashInDrawer(allSales);
 
     // Calcular movimientos de efectivo (entradas y salidas)
     let totalCashMovements = 0;
@@ -564,6 +562,7 @@ export const getShiftSummary = async (req, res) => {
                 product: true,
               },
             },
+            cancellation: { select: { refundMethod: true } },
           },
         },
         cashMovements: true,
@@ -577,9 +576,7 @@ export const getShiftSummary = async (req, res) => {
     // Calcular estadísticas
     // Las ventas canceladas se listan (salesForSummary) pero no suman en estadísticas ni totales.
     const validSales = shift.sales.filter((sale) => !isCancelledSale(sale));
-    const cancelledSalesCash = computePaymentTotals(
-      shift.sales.filter(isCancelledSale)
-    ).cash;
+    const cancelledSalesCash = cancelledCashInDrawer(shift.sales);
     const totalSales = validSales.length;
     const totalAmount = validSales.reduce((sum, sale) => sum + (sale.total || 0), 0);
     const averageTicket = totalSales > 0 ? totalAmount / totalSales : 0;
